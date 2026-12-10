@@ -1,0 +1,377 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>MPPI demo</title>
+  <meta name="claude:search" content="Interactive Model Predictive Path Integral (MPPI) control demo. A robot plans through a 2D map of circular obstacles by sampling hundreds of noisy control rollouts, colouring each by its weight, and averaging them into a plan. Sliders set samples, horizon, temperature and noise; side plots show the cost-to-weight curve and each control channel over the horizon.">
+  <style>
+    :root {
+      color-scheme: light;
+      --accent: #2a78d6;
+    }
+    html:fullscreen,
+    html:-webkit-full-screen {
+      background: #fff;
+    }
+    body {
+      font-family: system-ui, sans-serif;
+      max-width: 1500px;
+      margin: 0.75rem auto;
+      color: #222;
+      background: #fff;
+      padding: 0 1rem;
+    }
+    #fullscreenBtn {
+      position: fixed;
+      top: 10px;
+      right: 10px;
+      z-index: 1000;
+      width: 32px;
+      height: 32px;
+      border: 1px solid #ccc;
+      border-radius: 6px;
+      background: #ffffffd9;
+      color: #222;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 0;
+    }
+    #fullscreenBtn:hover {
+      background: #fff;
+    }
+    fieldset {
+      border: 1px solid #ddd;
+      border-radius: 6px;
+      margin: 0 0 1rem;
+      padding: 0.75rem 1rem 1rem;
+    }
+    legend,
+    .panel-heading {
+      font-weight: 600;
+      font-size: 0.78em;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: #777;
+    }
+    legend {
+      padding: 0 0.35rem;
+    }
+    .panel-heading {
+      margin: 0 0 0.3rem;
+    }
+    .io-row {
+      display: flex;
+      align-items: flex-end;
+      flex-wrap: wrap;
+      gap: 1rem;
+      padding-right: 2.5rem; /* clear of the fullscreen button */
+    }
+    .io-item {
+      display: flex;
+      flex-direction: column;
+      gap: 0.3rem;
+    }
+    .io-item > label {
+      font-size: 0.85em;
+      color: #333;
+    }
+    .io-item.inline {
+      flex-direction: row;
+      align-items: center;
+      gap: 0.4rem;
+    }
+    select,
+    button {
+      font: inherit;
+      font-size: 0.9em;
+      color: #222;
+      background: #fff;
+      border: 1px solid #ccc;
+      border-radius: 6px;
+      padding: 0.3rem 0.55rem;
+    }
+    button {
+      cursor: pointer;
+    }
+    button:hover {
+      background: #f4f4f4;
+    }
+    button.primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #fff;
+      min-width: 5.6em;
+    }
+    button.primary:hover {
+      background: #1f66bd;
+    }
+    button:disabled {
+      color: #aaa;
+      border-color: #e0e0e0;
+      cursor: default;
+    }
+    button:disabled:hover {
+      background: #fff;
+    }
+    .mode-toggle {
+      display: inline-flex;
+      border: 1px solid #ccc;
+      border-radius: 6px;
+      overflow: hidden;
+    }
+    .mode-toggle button {
+      border: none;
+      border-radius: 0;
+      padding: 0.3rem 0.65rem;
+      font-size: 0.8rem;
+      color: #555;
+    }
+    .mode-toggle button:not(:last-child) {
+      border-right: 1px solid #ccc;
+    }
+    .mode-toggle button.active {
+      background: var(--accent);
+      color: #fff;
+    }
+
+    .layout {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 300px;
+      gap: 1rem;
+      align-items: start;
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      border: 1px solid #ccc;
+      border-radius: 4px;
+      background: #fff;
+      touch-action: none;
+    }
+    #worldCanvas {
+      aspect-ratio: 3 / 2;
+    }
+    .cost-box {
+      margin-top: 1rem;
+    }
+    #costSliders {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+      gap: 0 1.25rem;
+    }
+    #costSliders .slider {
+      margin-bottom: 0;
+      align-content: start;
+    }
+    .hint {
+      color: #888;
+      font-size: 0.78em;
+      margin: 0.45rem 0 0;
+    }
+    .legend {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.3rem 0.5rem;
+      margin-top: 0.5rem;
+    }
+    .legend button {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.4rem;
+      font-size: 0.82em;
+      color: #555;
+      background: none;
+      border: 1px solid transparent;
+      border-radius: 5px;
+      padding: 0.15rem 0.4rem;
+    }
+    .legend button:hover {
+      background: #f2f2f2;
+      border-color: #e2e2e2;
+    }
+    .legend button.off {
+      color: #b6b6b6;
+    }
+    .legend button.off .swatch {
+      opacity: 0.25;
+    }
+    .swatch {
+      width: 18px;
+      height: 0;
+      border-top: 3px solid;
+      flex: none;
+    }
+    .swatch.dashed {
+      border-top-style: dashed;
+    }
+    .swatch.dotted {
+      border-top-style: dotted;
+    }
+    .controls-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 1rem;
+      margin-top: 1rem;
+    }
+    .controls-row canvas {
+      height: 150px;
+    }
+
+    .side {
+      display: flex;
+      flex-direction: column;
+      gap: 1rem;
+    }
+    .side fieldset {
+      margin: 0;
+    }
+    .slider {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      align-items: baseline;
+      gap: 0 0.5rem;
+      margin-bottom: 0.55rem;
+    }
+    .slider:last-child {
+      margin-bottom: 0;
+    }
+    .slider label {
+      font-size: 0.85em;
+      color: #333;
+    }
+    .slider output {
+      font-size: 0.8em;
+      color: #555;
+      font-variant-numeric: tabular-nums;
+    }
+    .slider input {
+      grid-column: 1 / -1;
+      width: 100%;
+      margin: 0.15rem 0 0;
+      accent-color: var(--accent);
+    }
+    .slider .sub {
+      grid-column: 1 / -1;
+      font-size: 0.74em;
+      color: #999;
+    }
+    #costCanvas {
+      height: 170px;
+    }
+    #readout {
+      display: grid;
+      grid-template-columns: auto 1fr;
+      gap: 0.25rem 0.75rem;
+      font-size: 0.8em;
+      margin-top: 0.6rem;
+    }
+    #readout dt {
+      color: #888;
+    }
+    #readout dd {
+      margin: 0;
+      text-align: right;
+      font-variant-numeric: tabular-nums;
+      color: #333;
+    }
+    .bar {
+      height: 4px;
+      background: #eee;
+      border-radius: 2px;
+      grid-column: 1 / -1;
+      margin: -0.1rem 0 0.2rem;
+      overflow: hidden;
+    }
+    .bar i {
+      display: block;
+      height: 100%;
+      background: var(--accent);
+    }
+    details summary {
+      cursor: pointer;
+      font-size: 0.85em;
+      color: #555;
+      margin-bottom: 0.5rem;
+    }
+
+    @media (max-width: 900px) {
+      .layout {
+        grid-template-columns: 1fr;
+      }
+    }
+  </style>
+</head>
+<body>
+  <button id="fullscreenBtn" title="Fullscreen" aria-label="Fullscreen"><svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8V3h5M12 3h5v5M17 12v5h-5M8 17H3v-5"/></svg></button>
+
+  <fieldset>
+    <legend>setup</legend>
+    <div class="io-row">
+      <div class="io-item">
+        <label for="scenarioSelect">map</label>
+        <select id="scenarioSelect"></select>
+      </div>
+      <div class="io-item">
+        <label for="dynSelect">vehicle</label>
+        <select id="dynSelect"></select>
+      </div>
+      <div class="io-item">
+        <label>mode</label>
+        <div class="mode-toggle" id="modeToggle">
+          <button type="button" data-mode="drive" title="Execute the first control, shift the plan, repeat">drive</button>
+          <button type="button" data-mode="plan" title="Hold the robot still and keep refining one plan">plan only</button>
+        </div>
+      </div>
+      <div class="io-item">
+        <label for="speedSelect">speed</label>
+        <select id="speedSelect">
+          <option value="0.1">0.1×</option>
+          <option value="0.25">0.25×</option>
+          <option value="0.5">0.5×</option>
+          <option value="1" selected>1×</option>
+          <option value="2">2×</option>
+        </select>
+      </div>
+      <div class="io-item inline">
+        <button type="button" class="primary" id="playBtn">Pause</button>
+        <button type="button" id="stepBtn" title="One iteration (and one control step in drive mode)">Step ▸</button>
+        <button type="button" id="resampleBtn" title="Redraw the noise for the current iteration">Resample</button>
+        <button type="button" id="resetBtn">Reset</button>
+      </div>
+    </div>
+  </fieldset>
+
+  <div class="layout">
+    <div>
+      <canvas id="worldCanvas"></canvas>
+      <div class="legend" id="legend"></div>
+      <p class="hint">Drag the robot, the goal or any obstacle. Drag an obstacle's square handle to resize it; double-click to add or remove one.</p>
+      <div class="controls-row">
+        <canvas id="u0Canvas"></canvas>
+        <canvas id="u1Canvas"></canvas>
+      </div>
+      <fieldset class="cost-box">
+        <legend>cost weights</legend>
+        <div id="costSliders"></div>
+      </fieldset>
+    </div>
+
+    <div class="side">
+      <fieldset>
+        <legend>sampling</legend>
+        <div id="samplingSliders"></div>
+      </fieldset>
+      <div>
+        <p class="panel-heading">cost → weight</p>
+        <canvas id="costCanvas"></canvas>
+        <dl id="readout"></dl>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>
