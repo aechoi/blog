@@ -1,0 +1,146 @@
+/* Figures in the MPPI post. Kept quiet so they sit inside the article
+   like notebook outputs: a hairline card, small controls. */
+.mppi-widget {
+  border: 1px solid #dee2e6;
+  border-radius: 8px;
+  padding: 0.75rem;
+  margin: 1.25rem 0 1.5rem;
+  background: #fff;
+  font-family: system-ui, sans-serif;
+  font-size: 0.85rem;
+  color: #333;
+}
+.mppi-widget canvas {
+  display: block;
+  width: 100%;
+  touch-action: none;
+}
+.mppi-widget .w-world {
+  aspect-ratio: 6 / 3.2;
+}
+.mppi-widget .w-square {
+  aspect-ratio: 1 / 1;
+}
+.mppi-widget .w-oned {
+  height: 340px;
+}
+.mppi-widget .w-series {
+  height: 100%;
+  min-height: 170px;
+}
+.mppi-widget .w-chart {
+  height: 110px;
+}
+.mppi-widget .w-grid2 {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 0.75rem;
+  align-items: start;
+}
+.mppi-widget .w-grid2.wide-right {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
+  align-items: stretch;
+}
+.mppi-widget .w-grid2.chart-row {
+  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+  margin-top: 0.5rem;
+}
+.mppi-widget .w-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 0.5rem 1.25rem;
+  margin-top: 0.6rem;
+}
+.mppi-widget .w-slider {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  min-width: 150px;
+  flex: 1 1 150px;
+  max-width: 240px;
+  margin: 0;
+}
+.mppi-widget .w-slider output {
+  color: #666;
+  font-variant-numeric: tabular-nums;
+}
+.mppi-widget .w-slider input {
+  grid-column: 1 / -1;
+  width: 100%;
+  accent-color: #2a78d6;
+}
+.mppi-widget .w-buttons {
+  display: flex;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+}
+.mppi-widget button {
+  font: inherit;
+  color: #222;
+  background: #fff;
+  border: 1px solid #ccc;
+  border-radius: 6px;
+  padding: 0.25rem 0.6rem;
+  cursor: pointer;
+}
+.mppi-widget button:hover {
+  background: #f4f4f4;
+}
+.mppi-widget button.primary {
+  background: #2a78d6;
+  border-color: #2a78d6;
+  color: #fff;
+}
+.mppi-widget button.primary:hover {
+  background: #1f66bd;
+}
+.mppi-widget .w-seg {
+  display: inline-flex;
+  border: 1px solid #ccc;
+  border-radius: 6px;
+  overflow: hidden;
+}
+.mppi-widget .w-seg button {
+  border: none;
+  border-radius: 0;
+  font-size: 0.8rem;
+}
+.mppi-widget .w-seg button + button {
+  border-left: 1px solid #ccc;
+}
+.mppi-widget .w-seg button.active {
+  background: #2a78d6;
+  color: #fff;
+}
+.mppi-widget .w-readout {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.2rem 1.1rem;
+  margin-top: 0.5rem;
+  color: #333;
+  font-variant-numeric: tabular-nums;
+}
+.mppi-widget .chart-row .w-readout {
+  flex-direction: column;
+  margin-top: 0;
+}
+.mppi-widget .w-readout em {
+  font-style: normal;
+  color: #888;
+  margin-right: 0.3rem;
+}
+.mppi-widget .w-caption {
+  color: #888;
+  font-size: 0.78rem;
+  margin-top: 0.25rem;
+}
+@media (max-width: 640px) {
+  .mppi-widget .w-grid2,
+  .mppi-widget .w-grid2.wide-right,
+  .mppi-widget .w-grid2.chart-row {
+    grid-template-columns: 1fr;
+  }
+  .mppi-widget .w-series {
+    height: 170px;
+  }
+}

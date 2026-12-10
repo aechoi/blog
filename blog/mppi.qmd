@@ -1,0 +1,299 @@
+---
+title: "Reinventing MPPI"
+subtitle: "Building model predictive path integral control one question at a time"
+date: 2026-12-10
+categories:
+- control
+- optimization
+bibliography: mppi/ref.bibtex
+draft: true
+resources:
+- "mppi/**"
+- "../demos/mppi/**"
+---
+
+```{=html}
+<link rel="stylesheet" href="mppi/widgets.css">
+```
+
+Model Predictive Path Integral control, or MPPI [@williams2016aggressive; @williams2017information], is one of those algorithms whose final form looks almost too simple. Sample a pile of random control sequences, simulate each one, exponentiate their costs, and take a weighted average. Seen cold, every step reads like an arbitrary choice. Why sample instead of differentiate? Why exponentiate? Why average the controls instead of keeping the best one?
+
+In this post I want to arrive at MPPI by asking the questions that force each of those choices. If it works, the finished algorithm should feel like the obvious thing to do rather than a recipe. Every figure below is live, so drag things, move sliders, and try to break it.
+
+# The problem
+
+A robot drives at a constant speed $v$ and steers by choosing its turn rate $\omega$. With a time step $\Delta t$ the dynamics are
+
+$$
+\theta_{t+1} = \theta_t + \omega_t \Delta t, \qquad
+p_{t+1} = p_t + v \Delta t \begin{bmatrix} \cos\theta_{t+1} \\ \sin\theta_{t+1} \end{bmatrix},
+$$
+
+which I'll write generically as $x_{t+1} = f(x_t, u_t)$, with state $x = (p, \theta)$ and control $u = \omega$, limited to $|\omega| \le 4$ rad/s. A *plan* is a sequence of $H$ controls, $U = (u_0, \dots, u_{H-1})$. Here $\Delta t = 0.05$ s and $H = 40$, so a plan covers the next two seconds.
+
+We want the robot to reach a goal $g$ without hitting anything, so a plan is scored by simulating it and adding up
+
+$$
+S(U) = \sum_{t=1}^{H} \Big( \lVert p_t - g \rVert + C \, \mathbb{1}\big[p_t \in \mathcal{O}\big] \Big) \Delta t \;+\; w_T \lVert p_H - g \rVert ,
+$$
+
+where $\mathcal{O}$ is the set of points inside an obstacle. The first term rewards getting close to the goal early, the indicator charges $C$ per second spent in collision, and the last term cares about where the plan ends up. The task is to find $U^\star = \arg\min_U S(U)$.
+
+The reflexive move is gradient descent. Before reaching for it, though, it's worth looking at what we'd be descending. Forty numbers is too many to plot, so squash the plan down to two: turn at rate $a$ for the first second and at rate $b$ for the second. Move your cursor over the landscape on the left to see the plan each point corresponds to.
+
+::: {data-widget="landscape"}
+:::
+
+A few things stand out.
+
+- There are two good valleys, one for passing on each side of the obstacle, separated by a ridge.
+- The most natural initial guess, driving straight ($a = b = 0$), sits exactly on top of that ridge. By symmetry the gradient there is zero, and gradient descent from that guess never moves.
+- The cost jumps wherever a plan starts or stops clipping the obstacle. The indicator has zero gradient almost everywhere and no gradient at all on its edges, so near a collision the slope says nothing about how to get out.
+
+On top of that, in practice $f$ is often a physics engine, a learned model, or someone else's code: something we can *run* but not easily *differentiate*. So the first question is:
+
+> **Can we optimize a plan using nothing but the ability to simulate it?**
+
+# Just try things
+
+The least clever answer is to guess. Draw $K$ random plans around the current one (straight ahead, to start), simulate all of them, and keep the cheapest:
+
+$$
+V_k = U + \epsilon_k, \quad \epsilon_{k,t} \sim \mathcal{N}(0, \sigma^2), \qquad
+U \leftarrow V_{k^\star}, \quad k^\star = \arg\min_k S(V_k).
+$$
+
+This is *random shooting*. It needs no derivatives, it doesn't care that the cost is discontinuous, and every rollout is independent of the others, so it parallelizes perfectly. A GPU can simulate thousands of rollouts in a few milliseconds.
+
+::: {data-widget="shooting"}
+:::
+
+It works better than it has any right to. But press *Keep resampling* and watch the winner. It flips between passing on the left and on the right from one draw to the next, and it wiggles, because a single sample carries all of the noise it was drawn with. A controller that re-plans twenty times a second would dither. Meanwhile $K - 1$ simulations were run and thrown away, even though plenty of the runners-up were nearly as good as the winner.
+
+> **Can the runners-up help?**
+
+# Combining samples
+
+The obvious way to use every sample is to average them. One detail first: average the *controls*, not the trajectories. An average of trajectories is usually not something the robot can actually drive (the dynamics are nonlinear), but an average of control sequences is just another control sequence, so it can always be executed. If every sample respects the control limits, so does the average, because the limits form a convex set.
+
+So which average? Try them below. The rollouts are shaded by how much weight each one gets, and the magenta line is the plan you get by simulating the weighted average of their controls.
+
+::: {data-widget="averaging"}
+:::
+
+The **plain average** fails in an instructive way. About half the samples go left and half go right, and the average of "left" and "right" is "straight into the obstacle". Averaging only makes sense over samples that agree. **Best only** is random shooting again. What we want is something in between: average mostly the good samples.
+
+One way to do that is to average the top $k$ (the "elites"), which is the heart of the cross-entropy method [@rubinstein1999cross]. Another is to weight every sample smoothly by its cost,
+
+$$
+w_k = \frac{\exp\!\big(-S(V_k)/\lambda\big)}{\sum_j \exp\!\big(-S(V_j)/\lambda\big)} ,
+$$
+
+where the *temperature* $\lambda$ slides continuously from best only ($\lambda \to 0$) to the plain average ($\lambda \to \infty$).
+
+From this perfectly symmetric start, even the exponential struggles. The good samples are split between the two sides, and any average that includes both still drives into the obstacle. Lowering $\lambda$ until one side wins outright works, but that's random shooting again. Now drag the obstacle a little up or down. Once the good samples mostly agree on a side, the weighted average stays clear, and fairly often it's *cheaper than any single sample*, because the noise in the good samples points in different directions and partly cancels. Averaging is only as good as the agreement among the samples being averaged. We'll come back to the symmetric case when we [iterate](#iterate).
+
+Top-$k$ and the exponential both behave sensibly here. Is the exponential just a smooth version of top-$k$, or is there a reason for it?
+
+> **Is there a principled way to weight samples?**
+
+# Where the exponential comes from
+
+Step back from single plans for a moment and ask for a *distribution* $q$ over plans. We want two things from it, and they pull against each other.
+
+1. **Low expected cost**, $\mathbb{E}_{q}[S(V)]$.
+2. **Stay close to $p$**, the distribution we actually sample from (noise around the current plan). Our samples only tell us about plans near $p$; a $q$ that wanders far from it is a claim we have no evidence for. Measure "close" with the KL divergence.
+
+Trading the two off with an exchange rate $\lambda$:
+
+$$
+q^\star = \arg\min_q \; \mathbb{E}_{q}\big[S(V)\big] + \lambda \, \mathrm{KL}(q \,\Vert\, p) .
+$$
+
+This can be solved exactly. Write both terms as one integral and pull the cost inside the logarithm:
+
+$$
+\mathbb{E}_{q}[S] + \lambda\,\mathrm{KL}(q \Vert p)
+= \int q(V) \left[ S(V) + \lambda \log \frac{q(V)}{p(V)} \right] dV
+= \lambda \int q(V) \log \frac{q(V)}{p(V)\, e^{-S(V)/\lambda}} \, dV
+= \lambda\,\mathrm{KL}(q \,\Vert\, q^\star) - \lambda \log \eta ,
+$$
+
+where
+
+$$
+q^\star(V) = \frac{1}{\eta}\, p(V)\, e^{-S(V)/\lambda}, \qquad \eta = \int p(V)\, e^{-S(V)/\lambda}\, dV .
+$$
+
+A KL divergence is never negative and is zero only when its two arguments match, so the minimizer is $q^\star$ itself: **the proposal, reweighted by $e^{-S/\lambda}$**. The exponential is not a design choice. It's what falls out of trading cost against divergence from what we can sample. (The leftover $-\lambda \log \eta$ is the *free energy* that the MPPI papers start from [@williams2017information; @williams2018information].)
+
+Two problems remain. We can't sample from $q^\star$ directly (we don't know $\eta$, and $S$ is only available by simulation), and a robot can't execute a distribution: it needs one plan.
+
+For the second problem, take the Gaussian closest to $q^\star$. With the noise covariance held fixed, $\arg\min_{U'} \mathrm{KL}\big(q^\star \Vert \mathcal{N}(U', \Sigma)\big)$ is just moment matching, so the new plan is the mean of $q^\star$:
+
+$$
+U' = \mathbb{E}_{q^\star}[V].
+$$
+
+For the first, use importance sampling. We *can* sample from $p$, so rewrite the expectation over $q^\star$ as one over $p$ and estimate it with our $K$ samples:
+
+$$
+\mathbb{E}_{q^\star}[V]
+= \frac{\mathbb{E}_{p}\big[V \, e^{-S(V)/\lambda}\big]}{\mathbb{E}_{p}\big[e^{-S(V)/\lambda}\big]}
+\approx \sum_{k=1}^{K} w_k V_k,
+\qquad
+w_k = \frac{e^{-S(V_k)/\lambda}}{\sum_j e^{-S(V_j)/\lambda}} .
+$$
+
+Those are exactly the softmax weights from the last section, now with a reason behind them. Since $V_k = U + \epsilon_k$ and the weights sum to one, the update is
+
+$$
+U' = U + \sum_{k=1}^{K} w_k \, \epsilon_k ,
+$$
+
+and that is the MPPI update.
+
+All of this is easiest to see in one dimension, where $p$, $q^\star$ and the samples can all be drawn exactly. The top panel is a cost $S(u)$ with a broad valley on the left, a cliff, and a narrower, deeper valley on the right. Below it are the proposal $p$ (dashed), the target $q^\star$ (solid), and each sample as a stem whose height is its weight. Drag $\mu$ around, then press *Update μ* a few times.
+
+::: {data-widget="oneD"}
+:::
+
+Some things to try:
+
+- **Make $\lambda$ small.** $q^\star$ collapses onto the cheapest region the proposal can reach, and nearly all the weight lands on one or two samples. The estimate $\sum_k w_k u_k$ is then only as good as those couple of samples, so it jumps every time you resample.
+- **Make $\lambda$ large.** $q^\star$ barely differs from $p$, the weights are almost uniform, and the update hardly moves.
+- **Start in the left valley with a small $\sigma$.** The deeper right valley is invisible: no sample ever lands there, so no weighting can find it. How far MPPI looks is set by $\sigma$, not by $\lambda$. $\lambda$ only decides how greedily to use what was found.
+
+The readout counts *effective samples*,
+
+$$
+K_{\text{eff}} = \frac{1}{\sum_k w_k^2},
+$$
+
+which runs from 1 (one sample takes all the weight) to $K$ (uniform weights). It's the most useful single number for tuning $\lambda$. In practice you want it well below $K$ but comfortably above 1, and some implementations adjust $\lambda$ automatically to hit a target value.
+
+::: {.callout-tip}
+## Implementation note: only cost differences matter
+Exponentiating raw costs underflows quickly. Subtract the best cost $\rho = \min_k S(V_k)$ first: $e^{-(S_k - \rho)/\lambda}$ differs from $e^{-S_k/\lambda}$ by the constant factor $e^{\rho/\lambda}$, which cancels in the normalization. This also shows that $\lambda$ is measured in units of cost, so it has to be retuned whenever the cost is rescaled.
+:::
+
+> **What should the noise look like?**
+
+# Shaping the exploration
+
+The sampling distribution $p$ is ours to design. It's our prior on what a good change to the plan looks like. Independent noise at every time step seems like the neutral choice, but our robot doesn't feel its turn rate directly. Turn rate is integrated into heading and heading into position, and independent kicks mostly cancel along the way: after $H$ steps the heading's spread is only $\sigma \Delta t \sqrt{H}$, about $36°$ for $\sigma = 2$ rad/s. Even a large $\sigma$ explores timidly.
+
+Correlated noise fixes that without making any single step larger. An AR(1) process
+
+$$
+\epsilon_t = \beta\, \epsilon_{t-1} + \sqrt{1 - \beta^2}\; \sigma\, n_t, \qquad n_t \sim \mathcal{N}(0, 1),
+$$
+
+has the same per-step variance $\sigma^2$ for any $\beta$, but consecutive steps now agree with each other, so they add up instead of cancelling.
+
+::: {data-widget="noise"}
+:::
+
+With $\beta$ near 1 a sample is basically one committed turn, and the fan of rollouts covers the space far more evenly. Smooth noise also produces smooth plans, which matters on real actuators. Practical MPPI implementations get the same effect in several ways: colored noise, filtering the averaged plan, or sampling a handful of spline knots instead of every time step.
+
+> **One update is an improvement, not an answer. What next?**
+
+# Iterate {#iterate}
+
+The new plan $U'$ is a better place to sample from than the old one, so sample around it again. Each iteration re-centers $p$ on the previous estimate of $q^\star$'s mean, and the plan settles into a valley. I also keep the current plan in every batch as a sample with zero noise. That costs one rollout and means the plan the update is built from never loses track of what already worked.
+
+::: {data-widget="iterate"}
+:::
+
+Starting from "straight ahead", the first averaged plan usually still clips the obstacle. As we saw, the good samples disagree. But it's no longer exactly symmetric: it leans a little toward whichever side happened to draw the better samples, and that small asymmetry snowballs: the next batch of samples is centered off to that side, so more of them pass on that side, and so on. The symmetric start costs a couple of iterations, not the whole problem. (That spontaneous choice of one valley is the *symmetry breaking* in the title of one of the papers MPPI descends from [@kappen2005path].) Some things to try: crank $\lambda$ up until it never commits, shrink $\sigma$ until it crawls, or drag the obstacle around while it runs.
+
+# Closing the loop
+
+A plan for the next two seconds is only useful for a moment. The model is never quite right, obstacles move, and the goal changes. So MPPI is run as *model predictive control*. Every control period:
+
+1. measure the current state $x_0$;
+2. run one (or a few) MPPI iterations from $x_0$;
+3. execute only the first control $u_0$;
+4. shift the plan forward one step to warm-start the next period,
+$$
+U \leftarrow (u_1, u_2, \dots, u_{H-1}, u_{H-1}).
+$$
+
+Warm starting is what makes a single iteration per period enough. Each period only has to *refine* a plan that was already good a moment ago, rather than find one from scratch. And because every period starts from the measured state, errors in the model get corrected continuously: this is feedback.
+
+Here is the whole thing driving a robot in real time. The robot, goal and obstacles can all be dragged; double-click to add or remove obstacles. Try the U-trap map to see where a local method gets stuck, and the vehicle menu to swap in a car or a point mass.
+
+::: {.column-screen-inset}
+```{=html}
+<div style="border: 1px solid #ddd; border-radius: 8px; overflow: hidden; margin: 0 auto; max-width: 1540px;">
+<iframe src="../demos/mppi/index.html" width="100%" height="1160px" style="border: none; display: block;" allow="fullscreen" allowfullscreen loading="lazy">
+  Your browser does not support iframes, needed to run this demo.
+</iframe>
+</div>
+```
+:::
+
+# The whole algorithm
+
+Collecting the pieces, one MPPI step from state $x_0$ with plan $U$:
+
+1. Draw noise $\epsilon_k \sim \mathcal{N}(0, \Sigma)$ for $k = 1, \dots, K$ (and $\epsilon_0 = 0$).
+2. Clip $V_k = \mathrm{clip}(U + \epsilon_k)$ to the control limits, roll each one out with $x_{t+1} = f(x_t, v_{k,t})$, and score it with $S_k = S(V_k)$.
+3. Weight: $\rho = \min_k S_k$, $\;w_k = e^{-(S_k - \rho)/\lambda} \big/ \sum_j e^{-(S_j - \rho)/\lambda}$.
+4. Average: $U \leftarrow \sum_k w_k V_k$.
+5. Execute $u_0$, shift $U$, and repeat from the new state.
+
+In code, the core is about twenty lines:
+
+```js
+function mppiStep(x0, U, { K, sigma, lambda, f, cost, terminal, clip }) {
+  const H = U.length;
+  const V = [], S = [];
+  for (let k = 0; k < K; k++) {
+    let x = x0, s = 0;
+    V[k] = U.map((u, t) => clip(k === 0 ? u : u + sigma * randn()));
+    for (let t = 0; t < H; t++) {
+      x = f(x, V[k][t]);
+      s += cost(x, V[k][t]);
+    }
+    S[k] = s + terminal(x);
+  }
+  const rho = Math.min(...S);
+  const w = S.map((s) => Math.exp(-(s - rho) / lambda));
+  const eta = w.reduce((a, b) => a + b);
+  return U.map((_, t) => V.reduce((acc, v, k) => acc + (w[k] / eta) * v[t], 0));
+}
+```
+
+# Loose ends
+
+**The control-cost term.** In the papers the "prior" $p$ is the distribution of the *uncontrolled* system, noise around zero, rather than noise around the current plan. Sampling around $U$ instead means the importance weights need the correction $p_0(V)/p_U(V)$. For Gaussians this works out to
+
+$$
+\frac{p_0(V)}{p_U(V)} \propto \exp\!\Big(-\sum_t u_t^\top \Sigma^{-1} \epsilon_t\Big),
+$$
+
+which folds into the cost as an extra term, $\tilde S_k = S_k + \lambda \sum_t u_t^\top \Sigma^{-1}\epsilon_{k,t}$. It penalizes samples that push the controls further from zero, and many implementations scale it with a separate parameter or drop it in favor of an ordinary control-effort cost, which is what I did here.
+
+**Why "path integral".** MPPI descends from *path integral control* [@kappen2005path]. For a particular class of stochastic optimal control problems, an exponential change of variables makes the Hamilton–Jacobi–Bellman equation linear, and the optimal control becomes an expectation over sampled paths, which is where the name comes from. The information-theoretic argument above reaches the same update with fewer assumptions about how the noise enters the system [@williams2017information].
+
+**What it can't do.** MPPI is a local method. It finds the best plan *near where it samples*, and no choice of $\lambda$ helps if $\sigma$ never reaches the right answer, which is the U-trap in the demo. The number of samples needed grows with the horizon and the control dimension, and the cost has to say something useful far from the goal, because a flat cost gives every sample the same weight. In exchange you get an optimizer that needs nothing but a simulator, tolerates discontinuous costs and constraints, and spends nearly all of its time on embarrassingly parallel rollouts.
+
+<!-- REFERENCES -->
+::: {#refs}
+## References
+:::
+---
+
+<!-- EDIT HISTORY -->
+::: {.callout-note}
+## Edit History
+
+- **2026-12-10**: First draft.
+:::
+
+---
+
+```{=html}
+<script type="module" src="mppi/widgets.js"></script>
+```
