@@ -1,0 +1,9 @@
+# One entry per game: the listing on games.qmd links straight to the game's own page.
+- title: "Go-Stop"
+  description: "The Korean flower-card game, with our family's house rules. Play online with up to five people, or alone against the computer."
+  date: 2026-12-29
+  image: games/gostop_preview.png
+  path: games/gostop/index.html
+  categories:
+  - card game
+  - multiplayer

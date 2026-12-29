@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Go-Stop</title>
+<meta name="gs-backend" content="local">
+<link rel="stylesheet" href="table.css">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="icon" href="icons/icon-192.png">
+<meta name="theme-color" content="#0e1a14">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="Go-Stop">
+</head>
+<body>
+<div id="table-ui" class="hidden">
+<div id="camera">
+  <div id="scene">
+    <div id="world">
+      <div id="felt"></div>
+      <div id="labels"></div>
+    </div>
+  </div>
+</div>
+
+<div id="topbar">
+  <span class="title">고스톱</span>
+  <span id="info"></span>
+  <span class="spacer"></span>
+  <button id="logBtn" class="ghost">Log</button>
+  <button id="newgame" class="ghost">New game</button>
+  <button id="homeBtn" class="ghost hidden">Menu</button>
+  <button id="fsBtn" class="ghost hidden" title="Full screen"></button>
+  <button id="settingsBtn" class="ghost" title="Settings">⚙</button>
+</div>
+
+<div id="banner"></div>
+<div id="prompt"></div>
+<div id="toast"></div>
+<div id="log" class="panel hidden"><h3>This hand</h3><div class="lines"></div></div>
+
+<div id="settings" class="panel hidden">
+  <h3>Settings</h3>
+  <label>Animation speed <select id="speed">
+    <option value="0.6">relaxed</option><option value="1" selected>normal</option><option value="1.7">fast</option>
+  </select></label>
+  <label>Card size <select id="look">
+    <option value="small">Small</option><option value="medium">Medium</option><option value="large">Large</option>
+  </select></label>
+  <label>Camera angle <input id="tilt" type="range" min="20" max="62" value="46"></label>
+  <label><input id="soundOn" type="checkbox"> Sound</label>
+  <label><input id="motionOn" type="checkbox"> Shake and confetti</label>
+  <label><input id="hintsOn" type="checkbox"> Hint button</label>
+  <p class="keys">Keys: 1–9 play a card (or pick a match), Y stay, F fold, G go, S stop, H hint (when on), L log. Click a name to see their cards, N next hand.</p>
+  <button id="settingsClose">Done</button>
+  <p class="credit">Card art: SVG Hwatu by Marcus Richert and Spenĉjo, based on Louie Mantia Jr.'s hanafuda art,
+    via Wikimedia Commons, <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>.</p>
+</div>
+
+<div id="newDialog" class="overlay hidden">
+  <div class="dialog">
+    <h2>New game</h2>
+    <p class="hint">The players in the order they play after you.</p>
+    <div id="seatPicks"></div>
+    <div class="row"><button id="addSeat" class="ghost">+ player</button><button id="removeSeat" class="ghost">− player</button></div>
+    <div class="actions"><button id="newCancel" class="ghost">Cancel</button><button id="newStart" class="primary">Deal</button></div>
+  </div>
+</div>
+
+<div id="capDialog" class="overlay hidden"><div class="dialog caps" id="capBody"></div></div>
+<div id="resultDialog" class="overlay hidden"><div class="dialog" id="resultBody"></div></div>
+
+<footer>Card art: SVG Hwatu by Marcus Richert and Spenĉjo, based on Louie Mantia Jr.'s hanafuda art,
+  via Wikimedia Commons, <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>.</footer>
+</div>
+
+<!-- ------------------------------------------------------------ the first screen -->
+<div id="home" class="screen hidden">
+  <div class="fan" aria-hidden="true"><img src="cards/Hwatu_January_Hikari.svg" alt=""><img src="cards/Hwatu_March_Hikari.svg" alt=""><img src="cards/Hwatu_August_Hikari.png" alt=""><img src="cards/Hwatu_November_Hikari.png" alt=""><img src="cards/Hwatu_December_Hikari.png" alt=""></div>
+  <div class="panel-card home-card">
+    <h1><span class="ko">고스톱</span> Go-Stop</h1>
+    <label class="field"><span>Your name</span><input id="myName" maxlength="20" autocomplete="nickname" placeholder="e.g. Grandma"></label>
+    <button id="soloBtn" class="big primary wide">Play against the computer</button>
+    <div class="or"><span>or play together online</span></div>
+    <button id="hostBtn" class="big wide">Host a game</button>
+    <div class="join">
+      <input id="joinCode" maxlength="4" placeholder="CODE" autocapitalize="characters" autocomplete="off" spellcheck="false" aria-label="Room code">
+      <button id="joinBtn" class="big">Join</button>
+    </div>
+    <p id="homeMsg" class="msg"></p>
+  </div>
+</div>
+
+<!-- ------------------------------------------------------------ the lobby -->
+<div id="lobby" class="screen hidden">
+  <div class="panel-card lobby-card">
+    <div class="room">
+      <div><div class="label">Room code</div><div id="roomCode" class="code">····</div></div>
+      <div class="share">
+        <div class="label">Send this link to family</div>
+        <div class="linkrow"><input id="roomLink" readonly><button id="copyLink" class="ghost">Copy</button></div>
+      </div>
+    </div>
+    <div class="cols">
+      <section>
+        <h3>Players <small>in the order they play</small></h3>
+        <ol id="seatList"></ol>
+        <div id="seatTools" class="row">
+          <button id="addCpu" class="ghost">+ Computer player</button>
+          <span class="small" id="seatCount"></span>
+        </div>
+      </section>
+      <section>
+        <h3>Direction of play</h3>
+        <svg id="orderDiagram" viewBox="0 0 220 220" aria-hidden="true"></svg>
+        <p id="orderText" class="small"></p>
+        <h3>Stakes</h3>
+        <div id="stakesEdit" class="stakes">Each point is worth
+          <input id="stakeAmt" type="number" min="0" step="any" placeholder="0" inputmode="decimal">
+          <input id="stakeUnit" maxlength="6" placeholder="₩">
+        </div>
+        <p id="stakesText" class="small"></p>
+      </section>
+    </div>
+    <div class="lobby-foot">
+      <button id="lobbyLeave" class="ghost">Leave</button>
+      <span id="lobbyMsg" class="small"></span>
+      <button id="startBtn" class="big primary">Deal</button>
+    </div>
+  </div>
+</div>
+
+<script src="vendor/peerjs.min.js"></script>
+<script type="module" src="app.js"></script>
+</body>
+</html>
