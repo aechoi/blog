@@ -1,0 +1,12 @@
+# Card art
+
+The 48 card pictures in this folder are the **SVG Hwatu** set from Wikimedia Commons:
+https://commons.wikimedia.org/wiki/Category:SVG_Hwatu
+
+- **Authors:** Marcus Richert and Spenĉjo, based on Louie Mantia Jr.'s hanafuda graphics. Per the file pages: "Made by Marcus Richert on the basis of Louie Mantia, Jr.'s Hanafuda graphics … some linework was redrawn to more closely resemble a typical Korean hwatu deck." Uploaded by Spenĉjo.
+- **License:** Creative Commons Attribution-ShareAlike 4.0 International (CC BY-SA 4.0), https://creativecommons.org/licenses/by-sa/4.0/
+- **Changes:** none to the artwork. Files keep their original names (e.g. `Hwatu_January_Hikari.svg`). Wikimedia refused to serve 7 of the original SVGs (rate limit), so for those this folder holds Wikimedia's own 500 px PNG rendering of the SVG instead: August Hikari, August Tane, July Tanzaku, September Tanzaku, October Tanzaku, November Hikari and December Hikari. `python scripts/fetch_cards.py --retry-png` tries to replace them with the SVGs.
+
+Each file's page is `https://commons.wikimedia.org/wiki/File:<file name>`.
+
+The license covers these pictures only. The game code is separate and is not under CC BY-SA.

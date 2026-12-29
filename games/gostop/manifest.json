@@ -1,0 +1,13 @@
+{
+  "name": "Go-Stop",
+  "short_name": "Go-Stop",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "background_color": "#0e1a14",
+  "theme_color": "#0e1a14",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}
