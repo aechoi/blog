@@ -15,7 +15,9 @@ const GEOS = {
     mine: { plate: { x: 335, y: 975 }, w: 150, s: 0.72,
             piles: [{ x: 255, y: 860 }, { x: 420, y: 860 }, { x: 1180, y: 860 }, { x: 1345, y: 860 }] },
     top: { plateY: 70, pilesY: 150, step: 114, w: 106, s: 0.5 },
-    side: { dx: 62, dy: [-20, 70], plateDy: -100, w: 112, s: 0.5 },
+    side: { dx: 62, dy: [-20, 70], plateDy: -100, w: 112, s: 0.5,
+            // turned to face the player (turnedSide); the window is relative to the zone
+            rot: { margin: 24, top: -60, bot: 250, gap: 22, cgap: 12, maxCards: 3.4, junkRows: 3, plateDy: -100, plateDx: 40 } },
     zones: {
       1: [["top", 800]],
       2: [["side", 1420, 430], ["side", 180, 430]],
@@ -47,7 +49,8 @@ const GEOS = {
 const LOOKS = {
   small: { table: 1, hand: 1.16, opp: 1, mine: 1, ring: 1, tilt: 46 },
   medium: { table: 1.3, hand: 1.42, opp: 1.4, mine: 1.2, ring: 1.12, tilt: 40,
-    wide: { top: { plateY: 50, pilesY: 150 }, side: { dy: [-30, 95], plateDy: -125 },
+    wide: { top: { plateY: 50, pilesY: 150 },
+            side: { dy: [-30, 95], plateDy: -125, rot: { top: -110, bot: 230, plateDy: -150, plateDx: 50 } },
             mine: { piles: [{ x: 205, y: 845 }, { x: 420, y: 845 }, { x: 1180, y: 845 }, { x: 1395, y: 845 }] },
             zones: { 2: [["side", 1430, 430], ["side", 170, 430]], 3: [["side", 1430, 480], ["top", 800], ["side", 170, 480]],
                      4: [["side", 1440, 500], ["top", 1080], ["top", 520], ["side", 160, 500]],
@@ -58,7 +61,9 @@ const LOOKS = {
                      5: [["side", 900, 720], ["side", 900, 330], ["top", 500], ["side", 100, 330], ["side", 100, 720]] },
             mine: { piles: [{ x: 130, y: 1160 }, { x: 375, y: 1160 }, { x: 625, y: 1160 }, { x: 870, y: 1160 }] } } },
   large: { table: 1.4, hand: 1.8, opp: 2.4, mine: 1.45, ring: 0.88, ringY: 0.95, tilt: 32,
-    wide: { top: { plateY: 20, pilesY: 128, step: 95 }, side: { dx: 60, dy: [-60, 145], plateDy: -180 },
+    wide: { top: { plateY: 20, pilesY: 128, step: 95 },
+            side: { dx: 60, dy: [-60, 145], plateDy: -180,
+                    rot: { margin: 24, top: -270, bot: 195, gap: 24, cgap: 14, maxCards: 3.4, junkRows: 3, plateDy: -315, plateDx: 70 } },
             mine: { plate: { x: 170, y: 990 }, piles: [{ x: 175, y: 830 }, { x: 430, y: 830 }, { x: 1170, y: 830 }, { x: 1425, y: 830 }] },
             zones: { 2: [["side", 1400, 430], ["side", 200, 430]], 3: [["side", 1400, 480], ["top", 800], ["side", 200, 480]],
                      4: [["side", 1410, 510], ["top", 1060], ["top", 540], ["side", 190, 510]],
@@ -71,7 +76,9 @@ const LOOKS = {
     // phones held sideways: on top of "wide". Your hand runs off the bottom (a lifted card
     // rises into full view), so the rest can be drawn bigger.
     short: { opp: 3.3, uniform: 1.85, packSides: true, packMine: { l: 222, r: 1580, y: 875, maxCards: 2.1, plate: { x: 108, y: 900 } }, ringK: 0.8, handCrop: 0.5, fitTop: 2, fitPad: 27, feltX: 190,
-             top: { plateY: 15, pilesY: 120, step: 82 }, side: { dx: 70, dy: [-95, 120], plateDy: -215 },
+             top: { plateY: 15, pilesY: 120, step: 82 },
+             side: { dx: 70, dy: [-95, 120], plateDy: -215,
+                     rot: { margin: 24, top: -300, bot: 195, gap: 24, cgap: 16, maxCards: 3.2, junkRows: 3, plateDy: -350, plateDx: 110 } },
              mine: { piles: [{ x: 175, y: 880 }, { x: 430, y: 880 }, { x: 1170, y: 880 }, { x: 1425, y: 880 }] },
              zones: { 2: [["side", 1530, 470], ["side", 70, 470]], 3: [["side", 1530, 500], ["top", 800], ["side", 70, 500]],
                       4: [["side", 1535, 520], ["top", 1045], ["top", 555], ["side", 65, 520]] } } },
@@ -189,6 +196,7 @@ function seats(n, full = false) {
                    piles: PILES.map((_, i) => ({ x: zx, y: zy + g.col[i], w: g.w * k, s: g.s * k })) });
         continue;
       }
+      if (g.rot && n <= 5) { out.push(turnedSide(out.length, zx, zy, g, k, full)); continue; }
       if (G.packSides) { out.push(packedSide(out.length, zx, zy, g, k, full)); continue; }
       out.push({ plate: { x: zx, y: zy + g.plateDy },
                  piles: PILES.map((_, i) => ({ x: zx + (i % 2 ? g.dx : -g.dx) * o, y: zy + g.dy[i < 2 ? 0 : 1], w: g.w * o, s: g.s * o })) });
@@ -237,6 +245,44 @@ function packedSide(seat, zx, zy, g, o, full) {
   }
   return { plate: { x: zx, y: zy + g.plateDy }, piles };
 }
+// A side player's piles turned to face them, as at a real table: each fans along the table's
+// edge from the player's left (down the screen on the left, up it on the right), two piles
+// to a column, the columns packed from the edge inward. Junk's extra rows lie nearer the
+// player. A column's piles squeeze to fit its height.
+function turnedSide(seat, zx, zy, g, o, full) {
+  const R = g.rot, s = g.s * o, cw = CW * s, ch = CH * s, left = zx < CX;
+  const p = !full && S && S.players[seat];
+  const fan = (kind) => {
+    let k = full ? 99 : p ? p.piles[kind].cards.length : 1;
+    if (kind === "junk") k = full ? JUNK_ROW : p ? junkRows(p.piles.junk.cards).longest : 1;
+    return k ? Math.min(cw * R.maxCards, cw + Math.max(0, k - 1) * cw * 0.42) : 0;     // an empty pile takes no room
+  };
+  const jr = p ? junkRows(p.piles.junk.cards).at : [];
+  const rows = full ? R.junkRows : Math.max(1, ...jr.map(([r]) => r + 1));
+  const top = zy + R.top, bot = zy + R.bot, avail = bot - top - R.gap;
+  const rz = left ? 90 : -90, piles = [];
+  // the outer edge: far enough out that the widest columns stop short of the table cards
+  const fullW = ch + R.cgap + ch * (1 + 0.3 * (R.junkRows - 1)), reach = RING.rx + CW * TS * 0.6 + R.margin + fullW;
+  let x = left ? CX - reach : CX + reach;
+  for (const col of [[0, 1], [2, 3]]) {
+    const w = col.includes(3) ? ch * (1 + 0.3 * (rows - 1)) : ch;
+    let L = col.map(i => fan(PILES[i]));
+    if (L[0] + L[1] > avail) { const f = (avail - 2 * cw) / (L[0] + L[1] - 2 * cw); L = L.map(l => l && cw + (l - cw) * f); }
+    const inner = left ? x + w : x - w, cx = left ? inner - ch / 2 : inner + ch / 2;
+    let y = left ? top : bot;
+    col.forEach((i, j) => {
+      const len = L[j] || cw, y0 = left ? y : y - len, y1 = y0 + len;      // (an empty one's spot, for its first card)
+      piles[i] = { x: cx, y: (y0 + y1) / 2, w: len, s, rz,
+                   box: { l: Math.min(x, inner), r: Math.max(x, inner), t: y0, b: y1 },
+                   // its label at the column's ends: above the upper pile, below the lower one
+                   label: (j === 0) === left ? { y: y0 - 2, above: true } : { y: y1 + 2, above: false } };
+      if (L[j]) y += (left ? 1 : -1) * (len + R.gap);
+    });
+    x = left ? inner + R.cgap : inner - R.cgap;
+  }
+  return { plate: { x: zx + (left ? 1 : -1) * (R.plateDx || 0), y: zy + R.plateDy, side: true }, piles };
+}
+const pileBox = (pl) => pl.box || { l: pl.x - pl.w / 2, r: pl.x + pl.w / 2, t: pl.y - CH * pl.s / 2, b: pl.y + CH * pl.s / 2 };
 // Your piles at the opponents' size: two packed in from each side of the screen, beside
 // your hand.
 function packedMine(s, full) {
@@ -261,8 +307,11 @@ function pilePose(seat, kind, i, count) {
   if (junk && junk.length === count) { const L = junkRows(junk); [row, i] = L.at[i]; count = L.longest; }
   else if (kind === "junk" && count > JUNK_ROW) { row = Math.floor(i / JUNK_ROW); i %= JUNK_ROW; count = JUNK_ROW; }   // mid-move: close enough
   const cw = CW * g.s, step = count > 1 ? Math.min(cw * 0.42, (g.w - cw) / (count - 1)) : 0;
-  const x0 = g.x - g.w / 2 + cw / 2;
-  return { x: x0 + i * step, y: g.y + row * CH * g.s * 0.3, z: 1 + row * 4 + i * 0.6, s: g.s };
+  // in the pile's own frame: fanned along x, rows down y; then turned to face its player
+  const lx = -g.w / 2 + cw / 2 + i * step, ly = row * CH * g.s * 0.3;
+  const r = (g.rz || 0) * Math.PI / 180, cos = Math.cos(r), sin = Math.sin(r);
+  const dx = Math.abs(cos) < 1e-9 ? 0 : cos, dy = Math.abs(sin) < 1e-9 ? 0 : sin;
+  return { x: g.x + lx * dx - ly * dy, y: g.y + lx * dy + ly * dx, z: 1 + row * 4 + i * 0.6, s: g.s, rz: g.rz || 0 };
 }
 function seatPose(seat) {
   const p = seats(S.n)[seat].plate;
@@ -281,13 +330,22 @@ function anchors(ids) {
   for (const id of ids) if (!(STK.has(id) && inT.has(STK.get(id)))) {
     const m = month(id); if (!loose.has(m)) loose.set(m, []); loose.get(m).push(id);
   }
+  // down to the card at the bottom, then to its pile's first card when it's one of a pile
+  // of three (a card played onto a ppuk rests on the pile, not on the card it landed on)
   for (const id of ids) {
     let a = id, guard = 0;
     while (STK.has(a) && inT.has(STK.get(a)) && guard++ < 4) a = STK.get(a);
-    if (a === id) { const l = loose.get(month(id)); if (l.length >= 3) a = l[0]; }
+    const l = loose.get(month(a));
+    if (l && l.length >= 3 && l.includes(a)) a = l[0];
     out.set(id, a);
   }
   return out;
+}
+// how many cards a card rests on by STK (0: it lies on the felt, or in a pile of three)
+function restsOn(id, inT) {
+  let n = 0, a = id;
+  while (STK.has(a) && inT.has(STK.get(a)) && n < 4) { a = STK.get(a); n++; }
+  return n;
 }
 function tableSlots(ids) {
   const anc = anchors(ids);
@@ -299,8 +357,10 @@ function tableSlots(ids) {
     const p = spots(i + 0.5 - heads.length / 2);
     out.set(h, { x: p.x, y: p.y, z: 2, s: TS, month: month(h), head: h });
   });
-  const depth = new Map();
-  for (const id of ids) {
+  const depth = new Map(), inT = new Set(ids);
+  // in each pile, the cards lying in it first, then each card above the one it rests on
+  const order = ids.map((id, i) => [id, restsOn(id, inT), i]).sort((a, b) => a[1] - b[1] || a[2] - b[2]).map(x => x[0]);
+  for (const id of order) {
     const h = anc.get(id);
     if (h === id) continue;
     const j = (depth.get(h) || 0) + 1; depth.set(h, j);
@@ -397,6 +457,13 @@ function billboard(x, y, z, node) {
   labels.append(b);
   return b;
 }
+// a CPU's level on its plate, unless its name already says it ("Hard 2")
+const KIND_LABEL = { random: "easy", greedy: "medium", hard: "hard" };
+function cpuTag(p, seat) {
+  if (seat === 0 || p.kind === "person") return "";
+  const t = KIND_LABEL[p.kind] || p.kind;
+  return p.name.toLowerCase().startsWith(t) ? "" : t;
+}
 function renderLabels() {
   labels.innerHTML = "";
   const geo = seats(S.n);
@@ -419,7 +486,7 @@ function renderLabels() {
     const tot = p.total;
     const person = S.room && S.room.people.find(x => x.seat === seat);
     if (person && !person.connected) chips.push(`<span class="chip warn">${person.covered ? "CPU playing" : "offline"}</span>`);
-    plate.innerHTML = `<div class="top"><span class="nm">${p.name}</span><span class="kind">${seat === 0 || p.kind === "person" ? "" : p.kind}</span>
+    plate.innerHTML = `<div class="top"><span class="nm">${p.name}</span><span class="kind">${cpuTag(p, seat)}</span>
       <span class="score">${p.score}<small style="font-size:11px"> pt</small></span></div>
       <div class="row2">${backs}${p.dummy ? `<span class="chip">+${p.dummy} flips</span>` : ""}${chips.join("")}
       <span class="spacer"></span><span class="total ${tot > 0 ? "pos" : tot < 0 ? "neg" : ""}">${money(tot)}</span></div>${rev}`;
@@ -439,20 +506,12 @@ function renderLabels() {
         (pl.points ? ` · <span class="pts">${pl.points} pt</span>` : "") +
         (pl.notes.length ? `<span class="note">${pl.notes.join(", ")}</span>` : ""));
       if (seat !== 0) cap.style.fontSize = "11px";
-      billboard(pos.x, pos.y - CH * pos.s / 2 - 2, 4, cap);
+      if (pos.label) {                         // a turned pile: at its column's end
+        if (!pos.label.above) cap.classList.add("below");
+        billboard(pos.x, pos.label.y, 4, cap);
+      } else billboard(pos.x, pos.y - CH * pos.s / 2 - 2, 4, cap);
     }
   });
-}
-function ppukLabels() {
-  const ids = S.table.map(c => c.id);
-  if (!ids.length || S.table_face_down) return;
-  const slots = tableSlots(ids);
-  for (const [m, owner] of Object.entries(S.ppuk_owner || {})) {
-    const h = ids.find(id => month(id) === +m && slots.get(id).head === id);
-    if (h === undefined) continue;
-    const p = slots.get(h);
-    billboard(p.x + 16, p.y - CH * TS / 2 - 4, 14, el("div", "cap ppuk", `뻑 · ${nameOf(owner)}`));
-  }
 }
 function topInfo() {
   const bits = [`Hand ${S.hand_no}`, `Go/Stop from ${S.threshold} points`];
@@ -533,7 +592,6 @@ function layoutAll(dealing = false) {
   drawDeck(S.pile_size);
   renderLabels();
   renderLog();
-  ppukLabels();
   topInfo();
   markHand();
   document.querySelectorAll(".card3d.last").forEach(e => e.classList.remove("last"));
@@ -609,8 +667,15 @@ function blindTarget(tableIds, played) {
   for (const id of tableIds) { const h = slots.get(id).head; if (!groups.has(h)) groups.set(h, []); groups.get(h).push(id); }
   const byMonth = new Map();
   for (const [h, g] of groups) { const m = month(h); if (!byMonth.has(m)) byMonth.set(m, []); byMonth.get(m).push(g); }
+  // only a month the flip could still match: one with a card nobody has seen. Not a
+  // finished ppuk (all four on the table, taken after the flip) or a month already gone.
+  const seen = new Set(tableIds);
+  for (const p of S.players) { for (const k of PILES) for (const c of p.piles[k].cards) seen.add(c.id); for (const c of p.revealed || []) seen.add(c.id); }
+  if (S.current === 0) for (const c of S.hand) seen.add(c.id);
+  const open = (m) => [0, 1, 2, 3].some(k => !seen.has((m - 1) * 4 + k));
   let best = null, bv = -Infinity;
   for (const [m, gs] of byMonth) {
+    if (!open(m)) continue;
     const cs = gs.flat();
     let v;
     if (played !== null && month(played) === m && cs.length === 2) v = -10;            // ppuk
@@ -1105,9 +1170,10 @@ function renderLog() {
 }
 $("#logBtn").onclick = () => { $("#log").classList.toggle("hidden"); renderLog(); };
 async function hint() {
-  const b = $("#hintBtn"); if (b) b.disabled = true;
+  const b = $("#hintBtn");
+  if (b) { if (b.classList.contains("thinking")) return; b.disabled = true; b.classList.add("thinking"); b.innerHTML = `<span class="spin"></span>Thinking`; }
   const r = await api("/api/hint");
-  if (b) b.disabled = false;
+  if (b) { b.disabled = false; b.classList.remove("thinking"); b.textContent = "Hint"; }
   if (!r || r.error) { toast(r && r.error || "no hint"); return; }
   const a = r.action;
   document.querySelectorAll(".suggest").forEach(x => x.classList.remove("suggest"));
@@ -1174,6 +1240,7 @@ async function nextHand() {
 }
 
 // ------------------------------------------------------------------ settings and new games
+const PLATE_K = 1.3;                     // the name plates' scale (table.css .billboard > .plate)
 function fit() {
   // Scale the tilted table to the window, measured on screen: the hand stands up at the
   // front and perspective widens the near edge, so the flat size isn't what shows. Only
@@ -1190,26 +1257,31 @@ function fit() {
   // what must show: the content box, grown to every plate and pile at this card size
   const c = { l: CX - RING.rx - CW * TS * 0.6, r: CX + RING.rx + CW * TS * 0.6, t: G.content.t }, yb = G.mine.piles[0].y + 40;
   for (const st of seats(S ? S.n : 4, true)) {
-    for (const pl of st.piles) { c.l = Math.min(c.l, pl.x - pl.w / 2 - 6); c.r = Math.max(c.r, pl.x + pl.w / 2 + 6); }
-    c.l = Math.min(c.l, st.plate.x - 105); c.r = Math.max(c.r, st.plate.x + 105);
-    if (st !== seats(S ? S.n : 4, true)[0]) c.t = Math.min(c.t, st.plate.y - 70);
+    for (const pl of st.piles) { const b = pileBox(pl); c.l = Math.min(c.l, b.l - 6); c.r = Math.max(c.r, b.r + 6); }
+    c.l = Math.min(c.l, st.plate.x - 105 * PLATE_K); c.r = Math.max(c.r, st.plate.x + 105 * PLATE_K);
+    if (st !== seats(S ? S.n : 4, true)[0] && !st.plate.side) c.t = Math.min(c.t, st.plate.y - 70 * PLATE_K);
   }
+  // a side player's plate stays below the bar (only the top player's may rise into its middle)
+  const sides = seats(S ? S.n : 4, true).filter(st => st.plate.side)
+    .map((st, i) => probe(`fitSide${i}`, { x: st.plate.x, y: st.plate.y - 70 * PLATE_K + CH * 0.2, s: 0.4 }));
   const myPlate = seats(S ? S.n : 4, true)[0].plate;
   const ps = [probe("fitHandL", handPose(0, 8)), probe("fitHandR", handPose(7, 8)),
               probe("fitTL", { x: c.l + CW * 0.2, y: c.t + CH / 2, s: 0.4 }), probe("fitTR", { x: c.r - CW * 0.2, y: c.t + CH / 2, s: 0.4 }),
               probe("fitBL", { x: c.l + CW * 0.2, y: yb, s: 0.4 }), probe("fitBR", { x: c.r - CW * 0.2, y: yb, s: 0.4 }),
-              probe("fitPlate", { x: myPlate.x - 115 + CW * 0.2, y: myPlate.y, z: 30, rx: -tilt, s: 0.4 })];
+              probe("fitPlate", { x: myPlate.x - 115 * PLATE_K + CW * 0.2, y: myPlate.y, z: 30, rx: -tilt, s: 0.4 })];
   const narrow = innerWidth < 600;
   // room kept at the top: the bar's height, and headroom over the highest plate. Sideways
   // phones let the top plate rise into the bar's empty middle.
   const top = G.fitTop ?? (innerHeight < 500 || narrow ? 34 : 46), bottom = innerHeight - (narrow ? 110 : 8);
   const pad = G.fitPad ?? 34;
   const crop = G.handCrop || 1;          // how much of the hand must show
+  const bar = innerHeight < 500 || narrow ? 34 : 46;
   const measure = () => {
     const rs = ps.map((p, i) => { const r = p.getBoundingClientRect();
       return i < 2 ? { left: r.left, right: r.right, top: r.top, bottom: r.top + r.height * crop } : r; });
+    const st = sides.map(p => p.getBoundingClientRect().top - Math.max(0, bar - top));
     return { l: Math.min(...rs.map(r => r.left)), r: Math.max(...rs.map(r => r.right)),
-             t: Math.min(...rs.map(r => r.top)) - pad, b: Math.max(...rs.map(r => r.bottom)) };
+             t: Math.min(...rs.map(r => r.top), ...st) - pad, b: Math.max(...rs.map(r => r.bottom)) };
   };
   let f = 1, dy = 0;
   for (let i = 0; i < 3; i++) {
@@ -1258,7 +1330,32 @@ addEventListener("resize", relayout);
     d.addEventListener("fullscreenchange", mark); d.addEventListener("webkitfullscreenchange", mark);
   }
 }
-$("#settingsBtn").onclick = () => $("#settings").classList.toggle("hidden");
+$("#settingsBtn").onclick = () => { $("#settings").classList.toggle("hidden"); if (!$("#settings").classList.contains("hidden")) renderCpuLevels(); };
+// the computer players' levels, which you (or the host) can change mid-game: each plays its
+// next move at the new level
+async function renderCpuLevels() {
+  const box = $("#cpuLevels");
+  box.innerHTML = "";
+  const r = await api("/api/cpus");
+  if (!r || !r.can_set || !r.cpus.length) return;
+  box.append(el("div", "sub", "Computer players"));
+  for (const c of r.cpus) {
+    const lab = el("label", "", `<span class="cpuname">${c.name}</span>`);
+    const sel = el("select");
+    for (const l of r.levels) { const o = el("option", "", l.name); o.value = l.name; o.title = l.about; if (l.name === c.level) o.selected = true; sel.append(o); }
+    sel.onchange = async () => {
+      sel.disabled = true;
+      const v = await api("/api/setcpu", { seat: c.seat, level: sel.value });
+      if (v && S && v.players) {             // new names on the plates; the next move is at the new level
+        S.players.forEach((p, i) => { if (v.players[i]) { p.name = v.players[i].name; p.kind = v.players[i].kind; } });
+        renderLabels();
+        roster = null;                       // the new-game dialog starts from these
+      }
+      renderCpuLevels();
+    };
+    lab.append(sel); box.append(lab);
+  }
+}
 $("#settingsClose").onclick = () => $("#settings").classList.add("hidden");
 $("#speed").onchange = (e) => { speed = +e.target.value; localStorage.setItem("gs-speed", speed); };
 $("#tilt").oninput = (e) => { tilt = +e.target.value; localStorage.setItem("gs-tilt", tilt); fit(); if (S) layoutAll(); };
@@ -1278,7 +1375,7 @@ async function openNew() {
     names.forEach((nm, i) => {
       const lab = el("label", "", `<span style="width:70px">Player ${i + 1}</span>`);
       const sel = el("select");
-      for (const p of roster.players) { const o = el("option", "", `${p.name} (${p.kind})`); o.value = p.name; if (p.name === nm) o.selected = true; sel.append(o); }
+      for (const p of roster.players) { const o = el("option", "", p.about ? `${p.name}: ${p.about}` : `${p.name} (${p.kind})`); o.value = p.name; if (p.name === nm) o.selected = true; sel.append(o); }
       lab.append(sel); picks.append(lab);
     });
   };
@@ -1418,4 +1515,5 @@ function drawDirection() {
   }
   svg.innerHTML = `<title>Play goes counterclockwise</title>${out}`;
 }
-window.gsDebug = () => ({ S, cards: [...cards.keys()], hovering: hovering && { id: hovering.id, options: hovering.options } });
+window.gsDebug = () => ({ S, cards: [...cards.keys()], hovering: hovering && { id: hovering.id, options: hovering.options },
+  tableSlots, blindTarget, setStacks: (pairs) => { STK = new Map(pairs); } });

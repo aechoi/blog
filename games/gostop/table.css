@@ -69,6 +69,8 @@ button.best { box-shadow: 0 0 0 3px var(--gold); }
 .cap.scored { border-color: var(--good); }
 .plate { background: rgba(10,16,13,.86); border-radius: 12px; padding: 6px 12px; min-width: 190px; border: 2px solid rgba(255,255,255,.15);
   transition: border-color .3s, opacity .3s; }
+/* drawn larger than its layout box: the fit (table.js PLATE_K) makes room */
+.billboard > .plate { transform: translate(-50%, -100%) scale(1.3); transform-origin: 50% 100%; }
 .plate.turn { border-color: var(--accent); box-shadow: 0 0 24px rgba(255,159,67,.5); }
 .plate.folded { opacity: .45; }
 .plate .top { display: flex; gap: 6px; align-items: center; }
@@ -129,7 +131,6 @@ footer a { color: inherit; }
 .chip.warn { background: var(--bad); color: #fff; }
 .plate .rev { display: flex; gap: 2px; margin-top: 4px; }
 .plate .rev img { width: 22px; height: 36px; border-radius: 2px; }
-.cap.ppuk { background: #5b1d12e0; border-color: var(--accent); font-weight: 800; }
 .card3d.shown::after { content: "shown"; position: absolute; right: 4px; top: 4px;
   font-size: 10px; font-weight: 800; background: #c77dff; color: #1c0030; border-radius: 6px; padding: 0 5px; }
 #prompt .msg.small { font-size: 12px; font-weight: 500; }
@@ -143,6 +144,7 @@ footer a { color: inherit; }
 
 /* small screens */
 .credit { font-size: 11px; color: #5b665e; max-width: 240px; }
+#settings { width: 330px; }
 @media (max-height: 500px) {
   #topbar { padding: 3px 8px; gap: 6px; }
   #topbar .title { font-size: 14px; }
@@ -168,7 +170,7 @@ footer a { color: inherit; }
   #banner { font-size: 44px; }
   #banner small { font-size: 15px; }
   footer { display: none; }
-  .panel { top: 40px; right: 8px; left: 8px; }
+  .panel, #settings { top: 40px; right: 8px; left: 8px; width: auto; }
   #log { width: auto; }
 }
 .keys { font-size: 12px; color: #5b665e; }
@@ -179,12 +181,16 @@ footer a { color: inherit; }
 #homeBtn.hidden, #newgame.hidden, #table-ui.hidden { display: none; }
 
 /* ------------------------------------------------------------ home and lobby */
-.screen { position: fixed; inset: 0; z-index: 30; overflow: auto; display: flex; align-items: center; justify-content: center;
+.screen { position: fixed; inset: 0; z-index: 30; overflow: auto; display: flex; align-items: flex-start; justify-content: center;
   padding: 24px 14px; background:
     radial-gradient(ellipse at 50% 40%, rgba(255,255,255,.07) 0, rgba(255,255,255,0) 50%),
     repeating-linear-gradient(45deg, rgba(0,0,0,.025) 0 2px, rgba(255,255,255,.015) 2px 4px),
     radial-gradient(ellipse at 50% 45%, #2f7a55 0%, #1f5a3f 55%, #102c20 100%); }
 .screen.hidden { display: none; }
+/* centered when it fits, and from the top (scrollable) when it doesn't: plain centering
+   would push the top of a tall card off the screen, out of reach on phones */
+.screen > .panel-card { margin-top: auto; margin-bottom: auto; }
+#home > .home-card { margin-top: max(70px, calc(50vh - 180px)); }
 .panel-card { position: relative; background: #fbf7ee; color: #1d241f; border-radius: 18px; padding: 22px 24px;
   box-shadow: 0 18px 60px rgba(0,0,0,.55), 0 0 0 6px rgba(74,44,23,.9); }
 .panel-card h1 { margin: 0 0 16px; font-size: 26px; letter-spacing: .5px; text-align: center; }
@@ -213,7 +219,7 @@ footer a { color: inherit; }
   box-shadow: 0 4px 10px rgba(0,0,0,.5); transform-origin: 50% 160%; }
 .fan img:nth-child(1) { transform: rotate(-28deg); } .fan img:nth-child(2) { transform: rotate(-14deg); }
 .fan img:nth-child(4) { transform: rotate(14deg); } .fan img:nth-child(5) { transform: rotate(28deg); }
-@media (max-height: 700px) { .fan { display: none; } .home-card { margin-top: 0; } }
+@media (max-height: 700px) { .fan { display: none; } #home > .home-card { margin-top: auto; } }
 
 .lobby-card { width: min(820px, 100%); }
 .lobby-card .room { display: flex; gap: 22px; align-items: flex-end; padding-bottom: 16px; margin-bottom: 16px; border-bottom: 1px solid #e4dac4; flex-wrap: wrap; }
@@ -247,11 +253,11 @@ footer a { color: inherit; }
 #orderDiagram .seatdot.me circle { fill: var(--accent); }
 #orderDiagram text { fill: #fff; font-weight: 800; font-size: 13px; text-anchor: middle; }
 #orderDiagram text.nm { fill: #1d241f; font-size: 12px; font-weight: 700; }
-#orderText { margin: 4px 0 16px; }
+#orderDiagram { margin-bottom: 12px; }   /* room before Stakes */
 .stakes { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 14px; }
 .stakes #stakeAmt { width: 100px; } .stakes #stakeUnit { width: 70px; }
 .lobby-foot { display: flex; align-items: center; gap: 14px; margin-top: 18px; padding-top: 14px; border-top: 1px solid #e4dac4; }
-.lobby-foot #lobbyMsg { flex: 1; }
+.lobby-foot #lobbyMsg { flex: 1; text-align: right; }      /* beside Deal */
 @media (max-width: 480px) { #seatList .tag.cpu { display: none; } #seatList .who { font-size: 15px; } }
 
 /* ------------------------------------------------------------ captured cards, up close */
@@ -273,3 +279,16 @@ footer a { color: inherit; }
 .dialog.caps h2, .dialog.caps .caphead { text-shadow: 0 0 6px rgba(251,247,238,.9); }
 .dialog.caps .capcards .none { color: #4b544d; }
 #fsBtn svg { display: block; }
+/* the computer players' levels, in settings */
+#cpuLevels { display: flex; flex-direction: column; gap: 6px; }
+#cpuLevels:empty { display: none; }
+#cpuLevels .sub { font-size: 12px; font-weight: 700; color: #6a736c; text-transform: uppercase; letter-spacing: .6px; margin-top: 4px; }
+#cpuLevels label { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+#cpuLevels .cpuname { font-weight: 700; }
+#cpuLevels + label { border-top: 1px solid #e4dac4; padding-top: 8px; }
+.billboard > .cap.below { transform: translate(-50%, 0); }
+/* the Hint button while the network thinks (or downloads, the first time) */
+#hintBtn.thinking { display: inline-flex; align-items: center; gap: 7px; }
+.spin { width: 13px; height: 13px; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent;
+  animation: spin .7s linear infinite; display: inline-block; }
+@keyframes spin { to { transform: rotate(360deg); } }

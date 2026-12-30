@@ -2,6 +2,7 @@
 // gostop/table.py (with Game from gostop/server.py), so the page can run with no server.
 // Views can be made for any seat; rotateView then renumbers the seats so the viewer is 0.
 
+import { hardAgent } from "./nnagent.js";
 import {
   A, ANIMAL, BIRDS, BLUE, BRIGHT, CHOOSE_FLIP, CHOOSE_PLAY, DONE, DOUBLE, FOLD_PHASE, GOSTOP, JUNK, KIND,
   MONTH, NAME, PLAIN, PLAY_PHASE, RAIN_BRIGHT, RED, RIBBON, RIBBON_SET, Rng, SAKE_CUP, SHORT, Session,
@@ -78,6 +79,7 @@ function you(line) {
 }
 
 export function makeAgent(kind, rng) {
+  if (kind === "hard") return hardAgent(greedyAgent(rng));      // greedy until the network has loaded
   if (kind === "greedy") return greedyAgent(rng);
   return randomAgent(rng);
 }

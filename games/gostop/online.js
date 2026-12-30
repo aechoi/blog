@@ -8,12 +8,28 @@
 //   Host / Guest   the room: a code, the lobby, connections and reconnections
 
 import { Rng } from "./engine.js";
+import { loadHard, bestAction } from "./nnagent.js";
 import { TableGame, makeAgent, rotateView, actionJson, friendlyText } from "./tablegame.js";
 
 export const CPU_KINDS = [
-  { name: "Greedy", kind: "greedy", about: "takes the best-looking card" },
-  { name: "Random", kind: "random", about: "plays anything, like a beginner" },
+  { name: "Easy", kind: "random", about: "plays anything, like a beginner" },
+  { name: "Medium", kind: "greedy", about: "takes the best-looking card" },
+  { name: "Hard", kind: "hard", about: "a network trained on millions of hands" },
 ];
+export const DEFAULT_CPU = "Medium";
+const OLD_CPU = { Greedy: "Medium", Random: "Easy" };      // names saved by earlier versions
+export const cpuLevel = (name) => CPU_KINDS.find(k => k.name === (OLD_CPU[name] || name)) || CPU_KINDS[1];
+// the CPUs named after their level, numbered when there's more than one of a level
+export function nameCpus(seats) {
+  const count = {}, idx = {};
+  for (const x of seats) if (x.kind !== "person") { const n = cpuLevel(levelOf(x.kind)).name; count[n] = (count[n] || 0) + 1; }
+  for (const x of seats) if (x.kind !== "person") {
+    const n = levelOf(x.kind); idx[n] = (idx[n] || 0) + 1;
+    x.name = count[n] > 1 ? `${n} ${idx[n]}` : n;
+  }
+  return seats;
+}
+const levelOf = (kind) => (CPU_KINDS.find(k => k.kind === kind) || CPU_KINDS[1]).name;
 const CPU_DELAY = 350;           // ms after every screen has caught up, before a CPU moves
 const WAIT_MAX = 20000;          // a waiting step returns after this anyway
 const PING = 2000, SILENT = 6000; // heartbeats: a connection quiet this long has dropped
@@ -22,8 +38,10 @@ const PING = 2000, SILENT = 6000; // heartbeats: a connection quiet this long ha
 // ------------------------------------------------------------------ the game itself
 export class GameCore {
   // seats: [{name, kind: "person" | "greedy" | "random", token?}]; options.stakes {amount, unit}
-  constructor(seats, { stakes = null, seed = null, mode = "solo", onChange = null } = {}) {
+  // controller: the seat that may change the CPUs (you, or the host)
+  constructor(seats, { stakes = null, seed = null, mode = "solo", onChange = null, controller = 0 } = {}) {
     this.mode = mode;
+    this.controller = controller;
     this.stakes = stakes;
     this.onChange = onChange;
     this.rng = new Rng(seed ?? undefined);
@@ -42,6 +60,21 @@ export class GameCore {
   }
 
   get n() { return this.game.n; }
+  // the CPU seats and their levels; change one mid-game (it plays its next move at the new level)
+  cpus() {
+    const g = this.game;
+    return g.seats.map((s, seat) => ({ seat, name: g.names[seat], kind: g.kinds[seat] }))
+      .filter(x => x.kind !== "person").map(x => ({ seat: x.seat, name: x.name, level: levelOf(x.kind) }));
+  }
+  setCpu(seat, level) {
+    const g = this.game, k = cpuLevel(level);
+    if (!g.seats[seat] || g.kinds[seat] === "person") throw new Error("not a computer player");
+    g.seats[seat] = { ...g.seats[seat], kind: k.kind, agent: makeAgent(k.kind, new Rng(this.rng.next())) };
+    g.kinds[seat] = k.kind;
+    const named = nameCpus(g.seats.map((x, i) => ({ kind: g.kinds[i], name: g.names[i] })));
+    named.forEach((x, i) => { g.names[i] = x.name; g.seats[i] = { ...g.seats[i], name: x.name }; });
+    this.changed();
+  }
   paused() {
     for (const [seat, p] of this.people) if (!p.connected && !p.covered) return seat;
     return null;
@@ -97,6 +130,13 @@ export class GameCore {
     const hand = body.hand ?? null, since = body.since ?? 0;
     const me = this.people.get(seat);
     if (path === "/api/state") return this.view(seat, hand, since);
+    if (path === "/api/cpus")
+      return { levels: CPU_KINDS.map(k => ({ name: k.name, about: k.about })), cpus: this.cpus(), can_set: seat === this.controller };
+    if (path === "/api/setcpu") {
+      if (seat !== this.controller) throw new Error("only the host can change the computer players");
+      this.setCpu(+body.seat, body.level);
+      return this.view(seat, hand, since);
+    }
     if (path === "/api/act") {
       if (this.paused() !== null) throw new Error(`Waiting for ${this.people.get(this.paused()).name} to come back`);
       g.act(seat, +body.action);
@@ -124,10 +164,13 @@ export class GameCore {
     }
     if (path === "/api/hint") {
       if (g.state.done || g.state.current !== seat) throw new Error("not your turn");
-      const a = makeAgent("greedy", new Rng())(g.state, seat);
+      // the network, once it has loaded (the page shows it thinking); greedy if it can't
+      const net = await loadHard(), s = g.state;
+      if (s.done || s.current !== seat) throw new Error("not your turn");
+      const a = net ? bestAction(net, s, seat) : makeAgent("greedy", new Rng())(s, seat);
       const act = actionJson(a);
       act.label = friendlyText(act.label);
-      return { action: act, by: "Greedy" };
+      return { action: act, by: net ? "Hard" : "Medium" };
     }
     throw new Error(`unknown request ${path}`);
   }
@@ -163,19 +206,18 @@ export class LocalBackend {
 
 export class SoloBackend {
   // you against CPUs; "/api/new" deals a new game with other CPUs
-  constructor(cpus = ["Greedy", "Random", "Greedy"], name = "You") { this.name = name; this.newGame(cpus); }
+  constructor(cpus = ["Medium", "Easy", "Medium"], name = "You") { this.name = name; this.newGame(cpus); }
   newGame(cpus) {
-    const count = {};
-    const label = cpus.map(c => { count[c] = (count[c] || 0) + 1; return c; })
-      .map((c, i, all) => all.filter(x => x === c).length > 1 ? `${c} ${all.slice(0, i + 1).filter(x => x === c).length}` : c);
-    const seats = [{ name: this.name, kind: "person" }, ...cpus.map((c, i) => ({ name: label[i], kind: CPU_KINDS.find(k => k.name === c)?.kind || "random" }))];
+    cpus = cpus.map(c => cpuLevel(c).name);
+    const seats = nameCpus([{ name: this.name, kind: "person" }, ...cpus.map(c => ({ name: c, kind: cpuLevel(c).kind }))]);
     if (this.core) this.core.end();
     this.core = new GameCore(seats, { mode: "solo" });
     this.cpus = cpus;
   }
   async call(path, body) {
     if (path === "/api/roster")
-      return { players: CPU_KINDS.map(k => ({ name: k.name, kind: k.kind })), default: "Greedy", seats: this.cpus };
+      return { players: CPU_KINDS.map(k => ({ name: k.name, kind: k.kind, about: k.about })), default: DEFAULT_CPU,
+               seats: this.core.cpus().map(c => c.level) };
     if (path === "/api/new") {
       const cpus = body.cpus || [];
       if (cpus.length < 2 || cpus.length > 5) throw new Error("pick 2 to 5 CPU players");
@@ -292,21 +334,17 @@ export class Host {
     this.onLobby?.(l);
   }
   // lobby edits (the host's screen calls these)
-  addCpu(kind = "Greedy") {
+  addCpu(level = DEFAULT_CPU) {
     if (this.seats.length >= 6) return;
-    const k = CPU_KINDS.find(c => c.name === kind);
-    const same = this.seats.filter(s => s.kind === k.kind).length;
-    this.seats.push({ name: same ? `${k.name} ${same + 1}` : k.name, kind: k.kind });
+    this.seats.push({ name: "", kind: cpuLevel(level).kind });
+    nameCpus(this.seats);
     this.lobbyChanged();
   }
-  setCpu(i, kind) {
-    const k = CPU_KINDS.find(c => c.name === kind), s = this.seats[i];
+  setCpu(i, level) {
+    const s = this.seats[i];
     if (!s || s.kind === "person") return;
-    s.kind = k.kind; s.name = k.name;
-    const seen = {};
-    for (const x of this.seats) if (x.kind !== "person") { const b = x.name.replace(/ \d+$/, ""); seen[b] = (seen[b] || 0) + 1; }
-    const idx = {};
-    for (const x of this.seats) if (x.kind !== "person") { const b = x.name.replace(/ \d+$/, ""); idx[b] = (idx[b] || 0) + 1; x.name = seen[b] > 1 ? `${b} ${idx[b]}` : b; }
+    s.kind = cpuLevel(level).kind;
+    nameCpus(this.seats);
     this.lobbyChanged();
   }
   remove(i) {
@@ -330,7 +368,8 @@ export class Host {
     const unique = names.map((nm) => { seen[nm] = (seen[nm] || 0) + 1; return names.filter(x => x === nm).length > 1 ? `${nm} ${seen[nm]}` : nm; });
     const seats = this.seats.map((s, i) => ({ ...s, name: unique[i] }));
     this.seatOf = new Map(seats.filter(s => s.token).map(s => [s.token, seats.indexOf(s)]));
-    this.core = new GameCore(seats, { mode: "online", stakes: this.stakes.amount ? this.stakes : null, onChange: () => this.onGameChange?.() });
+    this.core = new GameCore(seats, { mode: "online", stakes: this.stakes.amount ? this.stakes : null,
+      onChange: () => this.onGameChange?.(), controller: this.seatOf.get(token()) });
     this.mySeat = 0;
     this.lobbyChanged();
     for (const [tok, c] of this.conns) if (this.seatOf.has(tok)) c.send({ t: "start", seat: this.seatOf.get(tok) });

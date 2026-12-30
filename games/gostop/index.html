@@ -44,6 +44,7 @@
 
 <div id="settings" class="panel hidden">
   <h3>Settings</h3>
+  <div id="cpuLevels"></div>
   <label>Animation speed <select id="speed">
     <option value="0.6">relaxed</option><option value="1" selected>normal</option><option value="1.7">fast</option>
   </select></label>
@@ -83,13 +84,13 @@
   <div class="panel-card home-card">
     <h1><span class="ko">고스톱</span> Go-Stop</h1>
     <label class="field"><span>Your name</span><input id="myName" maxlength="20" autocomplete="nickname" placeholder="e.g. Grandma"></label>
-    <button id="soloBtn" class="big primary wide">Play against the computer</button>
-    <div class="or"><span>or play together online</span></div>
-    <button id="hostBtn" class="big wide">Host a game</button>
+    <button id="hostBtn" class="big primary wide">Host a game</button>
     <div class="join">
       <input id="joinCode" maxlength="4" placeholder="CODE" autocapitalize="characters" autocomplete="off" spellcheck="false" aria-label="Room code">
       <button id="joinBtn" class="big">Join</button>
     </div>
+    <div class="or"><span>or play alone</span></div>
+    <button id="soloBtn" class="big wide">Play against the computer</button>
     <p id="homeMsg" class="msg"></p>
   </div>
 </div>
@@ -116,7 +117,6 @@
       <section>
         <h3>Direction of play</h3>
         <svg id="orderDiagram" viewBox="0 0 220 220" aria-hidden="true"></svg>
-        <p id="orderText" class="small"></p>
         <h3>Stakes</h3>
         <div id="stakesEdit" class="stakes">Each point is worth
           <input id="stakeAmt" type="number" min="0" step="any" placeholder="0" inputmode="decimal">
