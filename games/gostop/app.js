@@ -1,9 +1,9 @@
 // The first screen, the lobby, and which backend the table plays on.
 //   served by python -m gostop.table : straight to the table, on the Python server
 //   anywhere else (a static site)    : home screen -> solo, host or join
-import { startTable, stopTable, ServerBackend } from "./table.js";
-import { SoloBackend, Host, Guest, CPU_KINDS, cleanCode, token } from "./online.js";
-import { unlock } from "./audio.js";
+import { startTable, stopTable, ServerBackend } from "./table.js?v=f78982dc14";
+import { SoloBackend, Host, Guest, CPU_KINDS, cleanCode, token } from "./online.js?v=f78982dc14";
+import { unlock } from "./audio.js?v=f78982dc14";
 
 const $ = (s) => document.querySelector(s);
 const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html !== undefined) e.innerHTML = html; return e; };
@@ -35,7 +35,7 @@ $("#soloBtn").onclick = () => {
   unlock();
   const name = myName() || "You";
   const saved = JSON.parse(localStorage.getItem("gs-solo-cpus") || "null");
-  const be = new SoloBackend(Array.isArray(saved) && saved.length >= 2 ? saved : ["Greedy", "Random", "Greedy"], name);
+  const be = new SoloBackend(Array.isArray(saved) && saved.length >= 2 ? saved : ["Medium", "Easy", "Medium"], name);
   const call = be.call.bind(be);
   be.call = async (path, body) => {           // remember the CPUs picked
     const r = await call(path, body);
@@ -148,7 +148,7 @@ function drawLobby(l, isHost) {
   const n = l.seats.length;
   $("#seatTools").classList.toggle("hidden", !isHost);
   $("#addCpu").disabled = n >= 6;
-  $("#addCpu").onclick = () => host.addCpu("Greedy");
+  $("#addCpu").onclick = () => host.addCpu();
   $("#seatCount").textContent = n < 3 ? `${3 - n} more needed (3 to 6 players)` : n === 6 ? "the table is full" : `${n} players`;
   drawOrder(l.seats, me);
 
@@ -167,7 +167,7 @@ function drawLobby(l, isHost) {
   $("#startBtn").disabled = n < 3;
   const hostName = (l.seats.find(s => s.host) || {}).name || "the host";
   $("#lobbyMsg").textContent = isHost
-    ? (n < 3 ? "Wait for family to join, or add computer players." : "Deal when everyone's here.")
+    ? (n < 3 ? "Wait for players to join, or add computer players." : "Deal when everyone's here.")
     : `Waiting for ${hostName} to deal…`;
   $("#lobbyLeave").textContent = isHost ? "Close room" : "Leave";
 }
@@ -201,9 +201,6 @@ function drawOrder(seats, me) {
       `<text class="nm" x="${x.toFixed(1)}" y="${(y + (y > cy + 10 ? 30 : -21)).toFixed(1)}">${esc(label.length > 9 ? label.slice(0, 8) + "…" : label)}</text></g>`;
   });
   svg.innerHTML = out;
-  const names = seats.map(s => (s.token === me ? "you" : s.name));
-  $("#orderText").innerHTML = `Play goes <b>counterclockwise</b> (to the right): ${names.map(esc).join(" → ")} → ${esc(names[0])}. ` +
-    "The first dealer is picked at random; after that the winner deals.";
 }
 
 $("#copyLink").onclick = async () => {

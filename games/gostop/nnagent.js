@@ -1,0 +1,183 @@
+// The "Hard" computer player: the trained Q-network (models/golden_12.pt), run in the
+// browser. encode() is a line-for-line port of gostop/encode.py (tests/test_js_nn.py checks
+// it against the Python one); the weights come from scripts/export_model.py.
+import {
+  N_CARDS, MONTH, KIND, BRIGHT, ANIMAL, RIBBON, SAKE_CUP, bestScore, junkCount, saleValue,
+  FOLD_PHASE, PLAY_PHASE, CHOOSE_PLAY, CHOOSE_FLIP, GOSTOP,
+} from "./engine.js?v=f78982dc14";
+
+// ------------------------------------------------------------------ the observation
+const P_HAND = 0, P_TABLE = 1, P_UNSEEN = 2, P_KNOWN_PILE = 3, P_CAP_ME = 4, P_CAP_O1 = 5, P_CAP_O2 = 6,
+  P_REV_O1 = 7, P_REV_O2 = 8, P_PLAYED = 9, P_FLIPPED = 10, P_PPUK = 11, P_STACK = 12;
+export const N_PLANES = 13;
+const PHASES = [FOLD_PHASE, PLAY_PHASE, CHOOSE_PLAY, CHOOSE_FLIP, GOSTOP];
+const PER_PLAYER = 15;
+export const N_SCALARS = PHASES.length + 3 + 6 + 7 + 3 * PER_PLAYER + 4;
+const N_HISTORY = 5 * N_CARDS + 2 * 12 + 3 * 2;
+const N_TURNS = 21;
+export const OBS_DIM = N_PLANES * N_CARDS + N_SCALARS + N_HISTORY;
+
+// (next opponent, the other opponent) in play order, or [null, null] before the fold
+function roles(s, seat) {
+  if (!s.active.length || !s.active.includes(seat)) return [null, null];
+  const i = s.active.indexOf(seat);
+  return [s.active[(i + 1) % 3], s.active[(i + 2) % 3]];
+}
+// seat x's place from the dealer; a 3-player hand is encoded as a 4-player one where the
+// player after the dealer folded
+function vpos(s, x) {
+  const j = s.order.indexOf(x);
+  return s.n === 3 && j ? j + 1 : j;
+}
+function playerFeats(s, x, v, k) {
+  const cap = s.captured[x];
+  let nb = 0, na = 0, nr = 0;
+  for (const c of cap) { const kd = KIND[c]; if (kd === BRIGHT) nb++; else if (kd === ANIMAL) na++; else if (kd === RIBBON) nr++; }
+  const f = [bestScore(cap, s.rules) / 10, s.go_count[x] / 3, s.last_go_score[x] / 10,
+    s.shakes[x], s.bombs[x], s.ppuks[x] / 3, s.dummy[x] / 2, s.hands[x].length / 7,
+    junkCount(cap, false) / 20, cap.includes(SAKE_CUP) ? 1 : 0, nb / 5, na / 9, nr / 10,
+    x === s.dealer ? 1 : 0, 1];
+  for (let i = 0; i < PER_PLAYER; i++) v[k + i] = f[i];
+}
+
+export function encode(s, seat) {
+  const v = new Float32Array(OBS_DIM);
+  const plane = (p, cards) => { for (const c of cards) v[p * N_CARDS + c] = 1; };
+  const [o1, o2] = roles(s, seat);
+  const hand = s.hands[seat];
+  plane(P_HAND, hand);
+  const table = s.visibleTable();
+  plane(P_TABLE, table);
+  const seen = new Set([...hand, ...table, ...s.known_in_pile]);
+  for (let x = 0; x < s.n; x++) {
+    for (const c of s.captured[x]) seen.add(c);
+    if (x !== seat) for (const c of s.revealed[x]) seen.add(c);
+  }
+  if (s.phase === CHOOSE_PLAY) {
+    plane(P_PLAYED, [s._played]); seen.add(s._played);
+  } else if (s.phase === CHOOSE_FLIP) {
+    plane(P_FLIPPED, [s._flipped]); seen.add(s._flipped);
+    if (s._played !== null) plane(P_PLAYED, [s._played]);
+  }
+  for (let c = 0; c < N_CARDS; c++) if (!seen.has(c)) v[P_UNSEEN * N_CARDS + c] = 1;
+  plane(P_KNOWN_PILE, s.known_in_pile);
+  plane(P_CAP_ME, s.captured[seat]);
+  if (o1 !== null) {
+    plane(P_CAP_O1, s.captured[o1]); plane(P_CAP_O2, s.captured[o2]);
+    plane(P_REV_O1, s.revealed[o1]); plane(P_REV_O2, s.revealed[o2]);
+  }
+  for (const c of table) {
+    const m = MONTH[c] - 1;
+    if (s.ppuk_owner.has(m)) v[P_PPUK * N_CARDS + c] = 1;
+    else if (s.deal_stacks.has(m)) v[P_STACK * N_CARDS + c] = 1;
+  }
+
+  let k = N_PLANES * N_CARDS;
+  v[k + PHASES.indexOf(s.phase)] = 1; k += PHASES.length;
+  v[k + Math.max(s.n, 4) - 4] = 1; k += 3;
+  v[k + vpos(s, seat)] = 1; k += 6;
+
+  // the fold-phase picture
+  const need = Math.max(s.n, 4) - 3, phantom = s.n === 3 ? 1 : 0;
+  const decided = s.phase === FOLD_PHASE ? s.order.slice(1, s.order.length - s._undecided.length) : [];
+  const folded = decided.filter(x => s.folders.includes(x)).length, stayed = decided.length - folded;
+  const afterMe = s.phase === FOLD_PHASE && s._undecided.includes(seat) ? s._undecided.length - 1 : 0;
+  let sales = 0; for (const x of s.sales.values()) sales += x;
+  const fold = [need / 3, folded / 3, stayed / 3, afterMe / 5,
+    s.phase === FOLD_PHASE ? saleValue(hand, s.rules) / 10 : 0, sales / 10, (s.folders.length + phantom) / 3];
+  for (let i = 0; i < 7; i++) v[k + i] = fold[i];
+  k += 7;
+
+  playerFeats(s, seat, v, k); k += PER_PLAYER;
+  if (o1 !== null) { playerFeats(s, o1, v, k); playerFeats(s, o2, v, k + PER_PLAYER); }
+  k += 2 * PER_PLAYER;
+
+  const tail = [s.pile.length / 21, s.nagari_bonus / 3, s.phase === GOSTOP ? s._pending_score / 10 : 0,
+    (hand.length + s.dummy[seat]) / 7];
+  for (let i = 0; i < 4; i++) v[k + i] = tail[i];
+  k += 4;
+
+  const none = new Map();
+  for (const d of [s.played_at[seat], o1 !== null ? s.played_at[o1] : none, o1 !== null ? s.played_at[o2] : none,
+    s.flipped_at, s.captured_at]) {
+    for (const [c, t] of d) v[k + c] = t / N_TURNS;
+    k += N_CARDS;
+  }
+  if (o1 !== null) {
+    for (const x of [o1, o2]) { for (let m = 0; m < 12; m++) v[k + m] = s.passed_at[x][m] / N_TURNS; k += 12; }
+    for (const x of [seat, o1, o2]) { v[k] = s.chose_stay.has(x) ? 1 : 0; v[k + 1] = vpos(s, x) / 5; k += 2; }
+  } else k += 30;
+  if (k !== OBS_DIM) throw new Error("encode: wrong length");
+  return v;
+}
+
+// ------------------------------------------------------------------ the network
+export class QNet {
+  // buf: the bytes of a file from scripts/export_model.py
+  constructor(buf) {
+    const dv = new DataView(buf);
+    if (String.fromCharCode(...new Uint8Array(buf, 0, 4)) !== "GSNN") throw new Error("not a GSNN file");
+    const hlen = dv.getUint32(4, true);
+    this.header = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 8, hlen)));
+    const base = 8 + hlen;
+    this.layers = this.header.layers.map(L => L.type === "linear" ? {
+      ...L, W: new Int8Array(buf, base + L.w, L.out * L.in_padded),
+      S: new Float32Array(buf, base + L.s, L.out * L.in_padded / L.group), B: new Float32Array(buf, base + L.b, L.out),
+    } : { ...L, W: new Float32Array(buf, base + L.w, L.n), B: new Float32Array(buf, base + L.b, L.n) });
+    this.obsDim = this.header.obs_dim;
+  }
+  forward(obs) {
+    let x = new Float64Array(this.layers[0].in_padded);
+    for (let i = 0; i < this.obsDim; i++) x[i] = obs[i];
+    for (const L of this.layers) {
+      if (L.type === "linear") {
+        const y = new Float64Array(L.out), ip = L.in_padded, g = L.group, ng = ip / g;
+        if (x.length < ip) { const z = new Float64Array(ip); z.set(x); x = z; }
+        for (let o = 0; o < L.out; o++) {
+          const row = o * ip, srow = o * ng;
+          let acc = 0;
+          for (let gi = 0; gi < ng; gi++) {
+            let part = 0;
+            const j0 = gi * g, w0 = row + j0;
+            for (let j = 0; j < g; j++) part += L.W[w0 + j] * x[j0 + j];
+            acc += part * L.S[srow + gi];
+          }
+          y[o] = acc + L.B[o];
+        }
+        x = y;
+      } else {                      // LayerNorm, then ReLU
+        const n = L.n;
+        let mean = 0; for (let i = 0; i < n; i++) mean += x[i]; mean /= n;
+        let vr = 0; for (let i = 0; i < n; i++) { const d = x[i] - mean; vr += d * d; } vr /= n;
+        const inv = 1 / Math.sqrt(vr + L.eps);
+        for (let i = 0; i < n; i++) { const t = (x[i] - mean) * inv * L.W[i] + L.B[i]; x[i] = t > 0 ? t : 0; }
+      }
+    }
+    return x;
+  }
+}
+
+// ------------------------------------------------------------------ the player
+let net = null, loading = null;
+export const hardReady = () => !!net;
+// fetch the weights once (about 5 MB); every Hard player shares them
+export function loadHard(url = new URL("./models/hard.bin?v=f78982dc14", import.meta.url)) {
+  if (!loading) loading = fetch(url).then(r => { if (!r.ok) throw new Error(`${r.status}`); return r.arrayBuffer(); })
+    .then(b => { net = new QNet(b); return net; })
+    .catch(e => { loading = null; console.warn("couldn't load the Hard player:", e); return null; });
+  return loading;
+}
+// the action with the highest Q (ties: the lowest action id, as numpy's argmax)
+export function bestAction(model, s, seat) {
+  const legal = [...s.legalActions()].sort((a, b) => a - b);
+  if (legal.length === 1) return legal[0];
+  const q = model.forward(encode(s, seat));
+  let best = legal[0];
+  for (const a of legal) if (q[a] > q[best]) best = a;
+  return best;
+}
+// plays as the network once it has loaded, and as `fallback` until then
+export function hardAgent(fallback) {
+  loadHard();
+  return (s, seat) => net ? bestAction(net, s, seat) : fallback(s, seat);
+}

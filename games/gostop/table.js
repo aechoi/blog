@@ -1,8 +1,9 @@
 // The table: cards in a tilted 3D scene, moved by the engine's events. The game itself is
 // behind a backend: the Python server (gostop/table.py), or the engine in this browser or
 // the host's (online.js). startTable() opens the table on one.
-import { sfx, unlock, sound, setSound } from "./audio.js";
-import { confetti, sparks, shake, motion, setReduced } from "./fx.js";
+import { sfx, unlock, sound, setSound } from "./audio.js?v=f78982dc14";
+import { confetti, sparks, shake, motion, setReduced } from "./fx.js?v=f78982dc14";
+import { SKIN_PARTS, DEFAULT_SKIN, readSkin, savedSkin, saveSkin } from "./skins.js?v=f78982dc14";
 
 // ------------------------------------------------------------------ geometry (world units)
 // Two tables: a wide one, and a deep one for phones held upright.
@@ -15,7 +16,9 @@ const GEOS = {
     mine: { plate: { x: 335, y: 975 }, w: 150, s: 0.72,
             piles: [{ x: 255, y: 860 }, { x: 420, y: 860 }, { x: 1180, y: 860 }, { x: 1345, y: 860 }] },
     top: { plateY: 70, pilesY: 150, step: 114, w: 106, s: 0.5 },
-    side: { dx: 62, dy: [-20, 70], plateDy: -100, w: 112, s: 0.5 },
+    side: { dx: 62, dy: [-20, 70], plateDy: -100, w: 112, s: 0.5,
+            // turned to face the player (turnedSide); the window is relative to the zone
+            rot: { margin: 24, top: -60, bot: 250, gap: 22, cgap: 12, maxCards: 3.4, junkRows: 3, plateDy: -100, plateDx: 40 } },
     zones: {
       1: [["top", 800]],
       2: [["side", 1420, 430], ["side", 180, 430]],
@@ -47,7 +50,8 @@ const GEOS = {
 const LOOKS = {
   small: { table: 1, hand: 1.16, opp: 1, mine: 1, ring: 1, tilt: 46 },
   medium: { table: 1.3, hand: 1.42, opp: 1.4, mine: 1.2, ring: 1.12, tilt: 40,
-    wide: { top: { plateY: 50, pilesY: 150 }, side: { dy: [-30, 95], plateDy: -125 },
+    wide: { top: { plateY: 50, pilesY: 150 },
+            side: { dy: [-30, 95], plateDy: -125, rot: { top: -110, bot: 230, plateDy: -150, plateDx: 50 } },
             mine: { piles: [{ x: 205, y: 845 }, { x: 420, y: 845 }, { x: 1180, y: 845 }, { x: 1395, y: 845 }] },
             zones: { 2: [["side", 1430, 430], ["side", 170, 430]], 3: [["side", 1430, 480], ["top", 800], ["side", 170, 480]],
                      4: [["side", 1440, 500], ["top", 1080], ["top", 520], ["side", 160, 500]],
@@ -58,20 +62,25 @@ const LOOKS = {
                      5: [["side", 900, 720], ["side", 900, 330], ["top", 500], ["side", 100, 330], ["side", 100, 720]] },
             mine: { piles: [{ x: 130, y: 1160 }, { x: 375, y: 1160 }, { x: 625, y: 1160 }, { x: 870, y: 1160 }] } } },
   large: { table: 1.4, hand: 1.8, opp: 2.4, mine: 1.45, ring: 0.88, ringY: 0.95, tilt: 32,
-    wide: { top: { plateY: 20, pilesY: 128, step: 95 }, side: { dx: 60, dy: [-60, 145], plateDy: -180 },
+    wide: { top: { plateY: 20, pilesY: 128, step: 95 },
+            side: { dx: 60, dy: [-60, 145], plateDy: -180,
+                    rot: { margin: 24, top: -270, bot: 195, gap: 24, cgap: 14, maxCards: 3.4, junkRows: 3, plateDy: -315, plateDx: 70 } },
             mine: { plate: { x: 170, y: 990 }, piles: [{ x: 175, y: 830 }, { x: 430, y: 830 }, { x: 1170, y: 830 }, { x: 1425, y: 830 }] },
             zones: { 2: [["side", 1400, 430], ["side", 200, 430]], 3: [["side", 1400, 480], ["top", 800], ["side", 200, 480]],
                      4: [["side", 1410, 510], ["top", 1060], ["top", 540], ["side", 190, 510]],
                      5: [["side", 1450, 610], ["side", 1400, 180], ["top", 800], ["side", 200, 180], ["side", 150, 610]] } },
-    deep: { opp: 3.3, uniform: 1.45, packMine: { l: 15, r: 985, y: 1190, maxCards: 2.05, plate: { x: 130, y: 1352 } }, ringK: 0.82, top: { pilesY: 140, step: 60 }, side: { col: [-170, 20, 210, 395], plateDy: -300, plateDx: 15, w: 80 },
+    deep: { opp: 3.3, uniform: 1.45, packMine: { l: 15, r: 985, y: 1190, maxCards: 2.05, plate: { x: 500, y: 1760 } }, ringK: 0.82, top: { pilesY: 140, step: 60 }, side: { col: [-170, 20, 210, 395], plateDy: -300, plateDx: 15, w: 80,
+                    rot: { cols: 1, margin: 20, top: -268, bot: 492, gap: 32, cgap: 0, maxCards: 2.3, junkRows: 3, plateY: 70, plateDx: 15 } },
             zones: { 2: [["side", 905, 520], ["side", 95, 520]], 3: [["side", 895, 562], ["top", 500], ["side", 105, 562]],
                      4: [["side", 895, 600], ["top", 725], ["top", 275], ["side", 105, 600]],
                      5: [["side", 905, 780], ["side", 905, 290], ["top", 500], ["side", 95, 290], ["side", 95, 780]] },
-            mine: { plate: { x: 135, y: 1345 }, piles: [{ x: 125, y: 1220 }, { x: 375, y: 1220 }, { x: 625, y: 1220 }, { x: 875, y: 1220 }] } },
+            mine: { plate: { x: 118, y: 1402 }, piles: [{ x: 125, y: 1220 }, { x: 375, y: 1220 }, { x: 625, y: 1220 }, { x: 875, y: 1220 }] } },
     // phones held sideways: on top of "wide". Your hand runs off the bottom (a lifted card
     // rises into full view), so the rest can be drawn bigger.
-    short: { opp: 3.3, uniform: 1.85, packSides: true, packMine: { l: 222, r: 1580, y: 875, maxCards: 2.1, plate: { x: 108, y: 900 } }, ringK: 0.8, handCrop: 0.5, fitTop: 2, fitPad: 27, feltX: 190,
-             top: { plateY: 15, pilesY: 120, step: 82 }, side: { dx: 70, dy: [-95, 120], plateDy: -215 },
+    short: { opp: 3.3, uniform: 1.85, packSides: true, packMine: { l: 268, r: 1580, y: 875, maxCards: 2.1, plate: { x: 72, y: 900 } }, ringK: 0.8, handCrop: 0.5, fitTop: 2, fitPad: 27, feltX: 190,
+             top: { plateY: 15, pilesY: 120, step: 82 },
+             side: { dx: 70, dy: [-95, 120], plateDy: -215,
+                     rot: { margin: 24, top: -300, bot: 195, gap: 24, cgap: 16, maxCards: 3.2, junkRows: 3, plateDy: -350, plateDx: 110 } },
              mine: { piles: [{ x: 175, y: 880 }, { x: 430, y: 880 }, { x: 1170, y: 880 }, { x: 1425, y: 880 }] },
              zones: { 2: [["side", 1530, 470], ["side", 70, 470]], 3: [["side", 1530, 500], ["top", 800], ["side", 70, 500]],
                       4: [["side", 1535, 520], ["top", 1045], ["top", 555], ["side", 65, 520]] } } },
@@ -130,15 +139,36 @@ const CARD = {};              // card id -> card json
 const T = (p) => `translate3d(${p.x - CW / 2}px, ${p.y - CH / 2}px, ${p.z || 0}px) rotateX(${p.rx || 0}deg) ` +
   `rotateZ(${p.rz || 0}deg) rotateY(${p.ry || 0}deg) scale(${p.s || 1})`;
 
+// A card off the felt casts a shadow on it, from a light straight above: under the card,
+// softer and fainter the higher it is. Not your hand's cards, which stand up in front.
+const shadowLayer = el("div", "", ""); shadowLayer.id = "shadows";
+world.insertBefore(shadowLayer, world.querySelector("#felt").nextSibling);
+const shadowT = (p) => { const z = p.z || 0;
+  return `translate3d(${p.x - CW / 2 + z * 0.03}px, ${p.y - CH / 2 + z * 0.05}px, 14px) rotateZ(${p.rz || 0}deg) scale(${(p.s || 1) * (1 + z / 1400)})`; };
+// (drawn just over the table's cards, which lie up to ~12 high, so it falls on them too)
+const shadowOp = (p) => p.rx ? 0 : Math.max(0, Math.min(0.36, ((p.z || 0) - 24) / 160));
+function shadowOf(e, make) {
+  if (!e._sh && make) { e._sh = el("div", "shadow3d"); shadowLayer.append(e._sh); }
+  return e._sh;
+}
+const dropCard = (e) => { if (e._sh) e._sh.remove(); e.remove(); };
 function setPose(e, p, instant = false) {
-  if (instant) { e.style.transition = "none"; e.style.transform = T(p); e.offsetWidth; e.style.transition = ""; }
-  else e.style.transform = T(p);
+  const op = shadowOp(p), sh = shadowOf(e, op > 0);
+  if (instant) {
+    e.style.transition = "none"; e.style.transform = T(p);
+    if (sh) { sh.style.transition = "none"; sh.style.transform = shadowT(p); sh.style.opacity = op; }
+    e.offsetWidth; e.style.transition = ""; if (sh) sh.style.transition = "";
+  } else { e.style.transform = T(p); if (sh) { sh.style.transform = shadowT(p); sh.style.opacity = op; } }
   e._pose = { ...p };
 }
 async function animate(e, poses, ms, easing = "cubic-bezier(.2,.8,.25,1)") {
   const frames = poses.map(p => ({ transform: T(p), offset: p.offset }));
   e.style.transition = "none";
   const a = e.animate(frames, { duration: ms / speed, easing, fill: "forwards" });
+  const sh = shadowOf(e, poses.some(p => shadowOp(p) > 0));
+  const sa = sh && sh.animate(poses.map(p => ({ transform: shadowT(p), opacity: shadowOp(p), offset: p.offset })),
+    { duration: ms / speed, easing, fill: "forwards" });
+  if (sa) a.finished.then(() => sa.cancel(), () => sa.cancel());
   await a.finished;
   setPose(e, poses[poses.length - 1], true);
   a.cancel();
@@ -179,10 +209,13 @@ function seats(n, full = false) {
     if (kind === "top") {
       const g = G.top;
       const k = U ? U / g.s : o;
-      out.push({ plate: { x: zx, y: g.plateY }, piles: PILES.map((_, i) => ({ x: zx + (i - 1.5) * g.step * k, y: g.pilesY, w: g.w * k, s: g.s * k })) });
+      // turned to face them: from their left (your right), junk's extra rows nearer them
+      out.push({ plate: { x: zx, y: g.plateY }, piles: PILES.map((_, i) => ({ x: zx - (i - 1.5) * g.step * k, y: g.pilesY, w: g.w * k, s: g.s * k, rz: 180,
+                 label: { y: g.pilesY + CH * g.s * k / 2 + 2, above: false } })) });
     } else {
       const g = G.side;
       const k = U ? U / g.s : o;
+      if (g.rot && n <= 5) { out.push(turnedSide(out.length, zx, zy, g, k, full)); continue; }
       if (g.col) {                                  // the four piles in one column (phones held upright)
         const inward = zx < CX ? 1 : -1;
         out.push({ plate: { x: zx + inward * (g.plateDx || 0), y: zy + g.plateDy },
@@ -237,6 +270,51 @@ function packedSide(seat, zx, zy, g, o, full) {
   }
   return { plate: { x: zx, y: zy + g.plateDy }, piles };
 }
+// A side player's piles turned to face them, as at a real table: each fans along the table's
+// edge from the player's left (down the screen on the left, up it on the right), two piles
+// to a column, the columns packed from the edge inward. Junk's extra rows lie nearer the
+// player. A column's piles squeeze to fit its height.
+function turnedSide(seat, zx, zy, g, o, full) {
+  const R = g.rot, s = g.s * o, cw = CW * s, ch = CH * s, left = zx < CX;
+  const p = !full && S && S.players[seat];
+  const fan = (kind) => {
+    let k = full ? 99 : p ? p.piles[kind].cards.length : 1;
+    if (kind === "junk") k = full ? JUNK_ROW : p ? junkRows(p.piles.junk.cards).longest : 1;
+    return k ? Math.min(cw * R.maxCards, cw + Math.max(0, k - 1) * cw * 0.42) : 0;     // an empty pile takes no room
+  };
+  const jr = p ? junkRows(p.piles.junk.cards).at : [];
+  const rows = full ? R.junkRows : Math.max(1, ...jr.map(([r]) => r + 1));
+  // one column of all four (phones held upright) or two of two
+  const one = R.cols === 1, cols = one ? [[0, 1, 2, 3]] : [[0, 1], [2, 3]];
+  const top = zy + R.top, bot = zy + R.bot;
+  const rz = left ? 90 : -90, piles = [];
+  // the outer edge: far enough out that the widest columns stop short of the table cards
+  const junkW = ch * (1 + 0.3 * (R.junkRows - 1));
+  const fullW = one ? junkW : ch + R.cgap + junkW, reach = RING.rx + CW * TS * 0.6 + R.margin + fullW;
+  let x = left ? CX - reach : CX + reach;
+  for (const col of cols) {
+    const w = col.includes(3) ? ch * (1 + 0.3 * (rows - 1)) : ch;
+    let L = col.map(i => fan(PILES[i]));
+    // squeeze the column's piles to its height (each keeps at least one card's length)
+    const used = L.filter(l => l), avail = bot - top - R.gap * Math.max(0, used.length - 1);
+    const sum = used.reduce((a, l) => a + l, 0);
+    if (sum > avail) { const f = Math.max(0, avail - used.length * cw) / (sum - used.length * cw); L = L.map(l => l && cw + (l - cw) * f); }
+    const inner = left ? x + w : x - w, cx = left ? inner - ch / 2 : inner + ch / 2;
+    let y = left ? top : bot;
+    col.forEach((i, j) => {
+      const len = L[j] || cw, y0 = left ? y : y - len, y1 = y0 + len;      // (an empty one's spot, for its first card)
+      piles[i] = { x: cx, y: (y0 + y1) / 2, w: len, s, rz,
+                   box: { l: Math.min(x, inner), r: Math.max(x, inner), t: y0, b: y1 },
+                   // its label: in one column, above each pile; in two, at the column's ends
+                   label: one || (j === 0) === left ? { y: y0 - 2, above: true } : { y: y1 + 2, above: false } };
+      if (L[j]) y += (left ? 1 : -1) * (len + R.gap);
+    });
+    x = left ? inner + R.cgap : inner - R.cgap;
+  }
+  // plateY: at a fixed height (in a row with the top player's), else above the column
+  return { plate: { x: zx + (left ? 1 : -1) * (R.plateDx || 0), y: R.plateY ?? zy + R.plateDy, side: true }, piles };
+}
+const pileBox = (pl) => pl.box || { l: pl.x - pl.w / 2, r: pl.x + pl.w / 2, t: pl.y - CH * pl.s / 2, b: pl.y + CH * pl.s / 2 };
 // Your piles at the opponents' size: two packed in from each side of the screen, beside
 // your hand.
 function packedMine(s, full) {
@@ -261,12 +339,76 @@ function pilePose(seat, kind, i, count) {
   if (junk && junk.length === count) { const L = junkRows(junk); [row, i] = L.at[i]; count = L.longest; }
   else if (kind === "junk" && count > JUNK_ROW) { row = Math.floor(i / JUNK_ROW); i %= JUNK_ROW; count = JUNK_ROW; }   // mid-move: close enough
   const cw = CW * g.s, step = count > 1 ? Math.min(cw * 0.42, (g.w - cw) / (count - 1)) : 0;
-  const x0 = g.x - g.w / 2 + cw / 2;
-  return { x: x0 + i * step, y: g.y + row * CH * g.s * 0.3, z: 1 + row * 4 + i * 0.6, s: g.s };
+  // in the pile's own frame: fanned along x, rows down y; then turned to face its player
+  const lx = -g.w / 2 + cw / 2 + i * step, ly = row * CH * g.s * 0.3;
+  const r = (g.rz || 0) * Math.PI / 180, cos = Math.cos(r), sin = Math.sin(r);
+  const dx = Math.abs(cos) < 1e-9 ? 0 : cos, dy = Math.abs(sin) < 1e-9 ? 0 : sin;
+  return { x: g.x + lx * dx - ly * dy, y: g.y + lx * dy + ly * dx, z: 1 + row * 4 + i * 0.6, s: g.s, rz: g.rz || 0 };
 }
 function seatPose(seat) {
   const p = seats(S.n)[seat].plate;
   return { x: p.x, y: p.y, z: 90, ry: 180, s: 0.7 };
+}
+// ------------------------------------------------------------------ the others' hands
+// Each opponent's plate holds a fan of backs. The card they're lifting rises (a person's
+// real hover or tap, sent from their screen; a CPU "considers" one just before it plays),
+// and a played card leaves from its place in the fan.
+const peeks = new Map();                         // seat -> {i, of}: their lifted card, i of `of`
+const fanOf = (seat) => { const pl = S && S.players[seat] && S.players[seat]._plate; return pl ? [...pl.querySelectorAll(".held i")] : []; };
+function fanIndex(seat) {
+  const f = fanOf(seat), pk = peeks.get(seat);
+  if (!f.length || seat !== S.current) return -1;      // (a late one, after their turn)
+  // their hand as you see it from across the table: their leftmost card is on your right
+  if (pk) return Math.max(0, Math.min(f.length - 1, Math.round((pk.of > 1 ? (pk.of - 1 - pk.i) / (pk.of - 1) : 0.5) * (f.length - 1))));
+  return -1;
+}
+function showPeek(seat) {
+  const f = fanOf(seat), k = fanIndex(seat);
+  f.forEach((x, j) => x.classList.toggle("up", j === k));
+}
+function setPeek(seat, i, of) {
+  if (i === null || i === undefined) peeks.delete(seat); else peeks.set(seat, { i, of });
+  showPeek(seat);
+}
+// a card leaving seat's hand: from the lifted one (else one of the middle ones), which goes
+async function fromFan(seat, think = false) {
+  const f = fanOf(seat);
+  if (!f.length) return seatPose(seat);
+  let k = fanIndex(seat);
+  if (k < 0) {
+    k = Math.floor(f.length / 2 + (Math.random() - 0.5) * Math.min(f.length, 4));
+    k = Math.max(0, Math.min(f.length - 1, k));
+    if (think) { f[k].classList.add("up"); await sleep(300); }
+  }
+  const mini = f[k], plate = S.players[seat]._plate;
+  const mr = mini.getBoundingClientRect(), pr = plate.getBoundingClientRect();
+  peeks.delete(seat);
+  mini.classList.remove("up"); mini.classList.add("gone");
+  if (!pr.width || !mr.width) return seatPose(seat);
+  // the mini card's place on the plate, then in the world: the plate hangs from its anchor
+  // (its bottom centre), PLATE_K times its size, turned to face you
+  // (brought forward and shrunk back by nudgePlates: L; a point (x, y, z) in the frame
+  // facing you is (x, y cos t + z sin t, z cos t - y sin t) in the world)
+  const g = seats(S.n)[seat].plate, w = plate.offsetWidth, h = plate.offsetHeight;
+  const L = lifts.get(seat) || { lx: 0, ly: 0, lz: 0, ls: 1, nudge: 0 }, K = PLATE_K * L.ls;
+  const bx = L.lx + ((mr.left + mr.width / 2 - pr.left) / pr.width - 0.5) * w * K;
+  const by = L.ly + (L.nudge + ((mr.top + mr.height / 2 - pr.top) / pr.height - 1) * h) * K, bz = L.lz + 2;
+  const t = tilt * Math.PI / 180;
+  return { x: g.x + bx, y: g.y + by * Math.cos(t) + bz * Math.sin(t), z: 60 + bz * Math.cos(t) - by * Math.sin(t), rx: -tilt, ry: 180,
+           s: (mini.offsetHeight * K) / CH };
+}
+// yours, sent to the others while it's your turn (a few a second at most)
+let peekSent = null, peekTimer = null;
+function sendPeek(e) {
+  const v = e && e._hand && S && S.your_turn ? { i: e._hand.i, of: e._hand.n } : null;
+  if (!backend || !backend.shared || !S || S.n < 2) return;
+  clearTimeout(peekTimer);
+  peekTimer = setTimeout(() => {
+    const key = JSON.stringify(v);
+    if (key === peekSent) return;
+    peekSent = key;
+    backend.call("/api/peek", v || { i: null }).catch(() => {});
+  }, 90);
 }
 
 // ------------------------------------------------------------------ table layout
@@ -281,13 +423,22 @@ function anchors(ids) {
   for (const id of ids) if (!(STK.has(id) && inT.has(STK.get(id)))) {
     const m = month(id); if (!loose.has(m)) loose.set(m, []); loose.get(m).push(id);
   }
+  // down to the card at the bottom, then to its pile's first card when it's one of a pile
+  // of three (a card played onto a ppuk rests on the pile, not on the card it landed on)
   for (const id of ids) {
     let a = id, guard = 0;
     while (STK.has(a) && inT.has(STK.get(a)) && guard++ < 4) a = STK.get(a);
-    if (a === id) { const l = loose.get(month(id)); if (l.length >= 3) a = l[0]; }
+    const l = loose.get(month(a));
+    if (l && l.length >= 3 && l.includes(a)) a = l[0];
     out.set(id, a);
   }
   return out;
+}
+// how many cards a card rests on by STK (0: it lies on the felt, or in a pile of three)
+function restsOn(id, inT) {
+  let n = 0, a = id;
+  while (STK.has(a) && inT.has(STK.get(a)) && n < 4) { a = STK.get(a); n++; }
+  return n;
 }
 function tableSlots(ids) {
   const anc = anchors(ids);
@@ -299,8 +450,10 @@ function tableSlots(ids) {
     const p = spots(i + 0.5 - heads.length / 2);
     out.set(h, { x: p.x, y: p.y, z: 2, s: TS, month: month(h), head: h });
   });
-  const depth = new Map();
-  for (const id of ids) {
+  const depth = new Map(), inT = new Set(ids);
+  // in each pile, the cards lying in it first, then each card above the one it rests on
+  const order = ids.map((id, i) => [id, restsOn(id, inT), i]).sort((a, b) => a[1] - b[1] || a[2] - b[2]).map(x => x[0]);
+  for (const id of order) {
     const h = anc.get(id);
     if (h === id) continue;
     const j = (depth.get(h) || 0) + 1; depth.set(h, j);
@@ -397,6 +550,13 @@ function billboard(x, y, z, node) {
   labels.append(b);
   return b;
 }
+// a CPU's level on its plate, unless its name already says it ("Hard 2")
+const KIND_LABEL = { random: "easy", greedy: "medium", hard: "hard" };
+function cpuTag(p, seat) {
+  if (seat === 0 || p.kind === "person") return "";
+  const t = KIND_LABEL[p.kind] || p.kind;
+  return p.name.toLowerCase().startsWith(t) ? "" : t;
+}
 function renderLabels() {
   labels.innerHTML = "";
   const geo = seats(S.n);
@@ -413,18 +573,21 @@ function renderLabels() {
     if (p.go_count && !S.result) chips.push(`<span class="chip" title="can declare again from this score">next at ${p.declare_at}</span>`);
     if (p.pibak_danger && !S.result) chips.push(`<span class="chip warn" title="1 to 5 junk while someone scores junk: you'd pay double">피박 danger</span>`);
     if (p.status === "folded") chips.push(`<span class="chip">${p.forced ? (p.sale ? `sold +${p.sale * 3}` : "sat out") : "folded"}</span>`);
-    const backs = seat === 0 ? "" : `<span class="backs">${"<i></i>".repeat(p.hand_size)}</span>${p.hand_size}`;
+    // the others' hands: a fan of backs, the card they're lifting raised
+    const backs = seat === 0 || !p.hand_size ? "" : `<span class="held">${Array.from({ length: p.hand_size }, (_, j) =>
+      `<i style="--k:${(j - (p.hand_size - 1) / 2).toFixed(1)}"></i>`).join("")}</span>`;
     const rev = seat === 0 || !p.revealed.length ? "" :
       `<div class="rev" title="shown when shaking">${p.revealed.map(c => `<img src="${c.img}" alt="">`).join("")}</div>`;
     const tot = p.total;
     const person = S.room && S.room.people.find(x => x.seat === seat);
     if (person && !person.connected) chips.push(`<span class="chip warn">${person.covered ? "CPU playing" : "offline"}</span>`);
-    plate.innerHTML = `<div class="top"><span class="nm">${p.name}</span><span class="kind">${seat === 0 || p.kind === "person" ? "" : p.kind}</span>
+    plate.innerHTML = `<div class="top"><span class="nm">${p.name}</span><span class="kind">${cpuTag(p, seat)}</span>
       <span class="score">${p.score}<small style="font-size:11px"> pt</small></span></div>
       <div class="row2">${backs}${p.dummy ? `<span class="chip">+${p.dummy} flips</span>` : ""}${chips.join("")}
       <span class="spacer"></span><span class="total ${tot > 0 ? "pos" : tot < 0 ? "neg" : ""}">${money(tot)}</span></div>${rev}`;
     billboard(g.plate.x, g.plate.y, seat === 0 ? 30 : 60, plate);
     p._plate = plate;
+    if (seat) showPeek(seat);
     plate.classList.add("open");
     plate.title = `See ${seat === 0 ? "your" : p.name + "'s"} captured cards`;
     plate.onclick = (e) => { e.stopPropagation(); showCaptures(seat); };
@@ -439,44 +602,41 @@ function renderLabels() {
         (pl.points ? ` · <span class="pts">${pl.points} pt</span>` : "") +
         (pl.notes.length ? `<span class="note">${pl.notes.join(", ")}</span>` : ""));
       if (seat !== 0) cap.style.fontSize = "11px";
-      billboard(pos.x, pos.y - CH * pos.s / 2 - 2, 4, cap);
+      if (pos.label) {                         // a turned pile: at its column's end
+        if (!pos.label.above) cap.classList.add("below");
+        billboard(pos.x, pos.label.y, 4, cap);
+      } else billboard(pos.x, pos.y - CH * pos.s / 2 - 2, 4, cap);
     }
   });
-}
-function ppukLabels() {
-  const ids = S.table.map(c => c.id);
-  if (!ids.length || S.table_face_down) return;
-  const slots = tableSlots(ids);
-  for (const [m, owner] of Object.entries(S.ppuk_owner || {})) {
-    const h = ids.find(id => month(id) === +m && slots.get(id).head === id);
-    if (h === undefined) continue;
-    const p = slots.get(h);
-    billboard(p.x + 16, p.y - CH * TS / 2 - 4, 14, el("div", "cap ppuk", `뻑 · ${nameOf(owner)}`));
-  }
+  nudgePlates();
 }
 function topInfo() {
-  const bits = [`Hand ${S.hand_no}`, `Go/Stop from ${S.threshold} points`];
+  const bits = [`Hand ${S.hand_no}`];
   if (OPTS.code) bits.unshift(`<span class="chip">room ${OPTS.code}</span>`);
   if (S.room && S.room.stakes) bits.push(`${money(1, true)} a point`);
   if (S.nagari_bonus) bits.push(`<span class="chip go">nagari bonus +${S.nagari_bonus}</span>`);
   $("#info").innerHTML = bits.join(" · ");
+  nudgePlates();
 }
 function speech(seat, text, ms = 900) {
   const g = seats(S.n)[seat].plate;
-  const b = billboard(g.x, g.y - 60, 120, el("div", "speech", text));
+  const b = billboard(g.x, g.y - 60, 120, liftLike(seat, el("div", "speech", text)));
   b.animate([{ opacity: 0 }, { opacity: 1, offset: 0.15 }, { opacity: 1, offset: 0.8 }, { opacity: 0 }], { duration: ms / speed })
     .finished.then(() => b.remove());
 }
+// A big moment's banner: it pops in and out as quickly as ever but stays up long enough
+// to read (longer when there's a line under it)
 async function banner(text, sub = "", ms = 1100) {
   const b = $("#banner");
   b.innerHTML = text + (sub ? `<small>${sub}</small>` : "");
+  const pop = 0.3 * 1100, out = 0.2 * 1100, hold = ms - 0.5 * 1100 + (sub ? 450 : 250), T = pop + hold + out;
   await b.animate([
     { opacity: 0, transform: "translate(-50%,-50%) scale(.4) rotate(-6deg)" },
-    { opacity: 1, transform: "translate(-50%,-50%) scale(1.15) rotate(2deg)", offset: 0.18 },
-    { opacity: 1, transform: "translate(-50%,-50%) scale(1)", offset: 0.3 },
-    { opacity: 1, transform: "translate(-50%,-50%) scale(1)", offset: 0.8 },
+    { opacity: 1, transform: "translate(-50%,-50%) scale(1.15) rotate(2deg)", offset: 0.18 * 1100 / T },
+    { opacity: 1, transform: "translate(-50%,-50%) scale(1)", offset: pop / T },
+    { opacity: 1, transform: "translate(-50%,-50%) scale(1)", offset: (pop + hold) / T },
     { opacity: 0, transform: "translate(-50%,-60%) scale(.95)" },
-  ], { duration: ms / speed, easing: "ease-out" }).finished;
+  ], { duration: T / speed, easing: "ease-out" }).finished;
 }
 
 // ------------------------------------------------------------------ placing everything from a state
@@ -497,8 +657,8 @@ function remember(st) {
 
 function layoutAll(dealing = false) {
   const keep = placedIds(S);
-  for (const [id, e] of cards) if (!keep.has(id)) { e.remove(); cards.delete(id); }
-  document.querySelectorAll(".card3d.facedown").forEach(e => e.remove());
+  for (const [id, e] of cards) if (!keep.has(id)) { dropCard(e); cards.delete(id); }
+  document.querySelectorAll(".card3d.facedown").forEach(dropCard);
   const deckPose = { x: CX, y: CY, z: deck._top || 10, ry: 180 };
   // the table
   STK = stacksOf(S);
@@ -533,7 +693,6 @@ function layoutAll(dealing = false) {
   drawDeck(S.pile_size);
   renderLabels();
   renderLog();
-  ppukLabels();
   topInfo();
   markHand();
   document.querySelectorAll(".card3d.last").forEach(e => e.classList.remove("last"));
@@ -562,8 +721,9 @@ function layoutHand(dealing = false) {
 // ------------------------------------------------------------------ the hover-and-tremble choice
 function hoverPose(ps) {
   const x = ps.reduce((a, p) => a + p.x, 0) / ps.length, y = ps.reduce((a, p) => a + p.y, 0) / ps.length;
-  const z = 110;
-  return { x: x + 24 * TS, y: y + z * Math.tan(tilt * Math.PI / 180) * 0.9, z, s: 1.05 * TS, rz: 4 };
+  // high over the cards it could take, its shadow on them, so they show beneath it
+  const z = 270, top = Math.min(...ps.map(p => p.y));       // over the farther one, clear of both
+  return { x, y: top - 12 * TS, z, s: 1.05 * TS, rz: 4 };
 }
 function hoverOver(id, options) {
   const ids = S.table.map(c => c.id).filter(x => x !== id);
@@ -609,8 +769,15 @@ function blindTarget(tableIds, played) {
   for (const id of tableIds) { const h = slots.get(id).head; if (!groups.has(h)) groups.set(h, []); groups.get(h).push(id); }
   const byMonth = new Map();
   for (const [h, g] of groups) { const m = month(h); if (!byMonth.has(m)) byMonth.set(m, []); byMonth.get(m).push(g); }
+  // only a month the flip could still match: one with a card nobody has seen. Not a
+  // finished ppuk (all four on the table, taken after the flip) or a month already gone.
+  const seen = new Set(tableIds);
+  for (const p of S.players) { for (const k of PILES) for (const c of p.piles[k].cards) seen.add(c.id); for (const c of p.revealed || []) seen.add(c.id); }
+  if (S.current === 0) for (const c of S.hand) seen.add(c.id);
+  const open = (m) => [0, 1, 2, 3].some(k => !seen.has((m - 1) * 4 + k));
   let best = null, bv = -Infinity;
   for (const [m, gs] of byMonth) {
+    if (!open(m)) continue;
     const cs = gs.flat();
     let v;
     if (played !== null && month(played) === m && cs.length === 2) v = -10;            // ppuk
@@ -655,7 +822,7 @@ async function runEvents(events, next) {
       case "stay": speech(seat, "Stay!"); sfx.tick(); await sleep(450); break;
       case "sale": speech(seat, `Sold +${ev.value}`, 1300); sfx.coins(); await sleep(700); break;
       case "reveal": {
-        document.querySelectorAll(".card3d.facedown").forEach(e => e.remove());
+        document.querySelectorAll(".card3d.facedown").forEach(dropCard);
         next.table.forEach(c => CARD[c.id] = c);
         table = ev.table.slice();
         const slots = tableSlots(table);
@@ -677,14 +844,14 @@ async function runEvents(events, next) {
         sfx.go();
         await sleep(500);
         await banner("흔들기!", `${who(seat, "shows", "show")} three of month ${month(ev.cards[0])}: ×2`, 1400);
-        temp.forEach(e => e.remove());
+        temp.forEach(dropCard);
         break;
       }
       case "bomb": {
         stopHover();
         const top = topOfMonth(table, month(ev.cards[0]));
         for (const id of ev.cards) {
-          const e = cards.get(id) || getCard(id, seatPose(seat));
+          const e = cards.get(id) || getCard(id, await fromFan(seat));
           e.classList.remove("mine", "dim");
           if (top !== null) STK.set(id, top);
           table.push(id);
@@ -699,7 +866,7 @@ async function runEvents(events, next) {
       case "play": {
         LAST.push(ev.card);
         stopHover();
-        const e = cards.get(ev.card) || getCard(ev.card, seatPose(seat));
+        const e = cards.get(ev.card) || getCard(ev.card, await fromFan(seat, true));
         e.classList.remove("mine", "dim");
         e.onclick = null;
         played = ev.card;
@@ -842,7 +1009,7 @@ async function runEvents(events, next) {
         await sleep(700);
         sfx.boom(); confetti(innerWidth / 2, innerHeight / 2, 250, 1.3);
         await banner("총통!", `${who(seat, "was", "were")} dealt all four of a month`, 1800);
-        temp.forEach(e => e.remove());
+        temp.forEach(dropCard);
         break;
       }
       case "three_ppuk": sfx.boom(); await banner("삼뻑!", `${nameOf(seat)}: three ppuks`); break;
@@ -894,17 +1061,22 @@ async function show(next) {
   if (next.room && next.room.ended) { stopLoop = true; OPTS.onEnded?.(); return; }
   if (next.fresh || !S) {
     stopHover();
-    for (const [, e] of cards) e.remove();
+    for (const [, e] of cards) dropCard(e);
     cards.clear();
-    document.querySelectorAll(".card3d:not(.probe)").forEach(e => e.remove());
+    document.querySelectorAll(".card3d:not(.probe)").forEach(dropCard);
+    shadowLayer.innerHTML = "";
     const nBefore = S && S.n;
-    S = next; remember(S); LAST = [];
+    S = next; remember(S); LAST = []; peeks.clear();
     if (S.n !== nBefore) fit();
     $("#resultDialog").classList.add("hidden");
     drawDeck(48);
     layoutAll(true);
     sfx.whoosh();
     await sleep(900);
+    if (backend.shared && S.skin) applySkin(S.skin);
+    if (iDeal() && OPTS.skinNudge !== false) {           // your deal: your pick of the table
+      const b = $("#skinBtn"); b.classList.remove("hidden"); b.classList.add("pulse"); setTimeout(() => b.classList.remove("pulse"), 5000);
+    }
     if ((next.log || []).some(l => l.startsWith("redeal"))) await banner("Redeal", "All four of a month were on the table", 1500);
     const special = next.events.find(e => ["chongtong", "nagari", "win"].includes(e.kind));
     if (special) await runEvents([special], next);
@@ -917,6 +1089,8 @@ async function show(next) {
     stopHover();
     layoutAll();
   }
+  if (backend.shared && S.skin && !sameSkin(S.skin, skin)) applySkin(S.skin);
+  drawSkinBtn();
   renderPrompt();
   if (S.result) setTimeout(showResult, 700 / speed);
 }
@@ -1031,6 +1205,7 @@ world.addEventListener("mouseover", (ev) => {
   const e = ev.target.closest(".card3d.mine");
   if (!e || !e._hand || !S || busy) return;
   setPose(e, handPose(e._hand.i, e._hand.n, true));
+  if (pointer === "mouse") sendPeek(e);
   const m = month(+e.dataset.id);
   for (const [id, c] of cards) if (!c.classList.contains("mine") && S.table.some(t => t.id === id) && month(id) === m) c.classList.add("match");
 });
@@ -1039,6 +1214,7 @@ world.addEventListener("mouseout", (ev) => {
   if (!e || !e._hand) return;
   if (cards.get(+e.dataset.id) === e && S.hand.some(c => c.id === +e.dataset.id)) setPose(e, handPose(e._hand.i, e._hand.n));
   document.querySelectorAll(".card3d.match").forEach(x => x.classList.remove("match"));
+  if (pointer === "mouse" && picked === null) sendPeek(null);
 });
 let pointer = "mouse", picked = null;
 world.addEventListener("pointerdown", (ev) => { pointer = ev.pointerType; });
@@ -1047,6 +1223,7 @@ function pick(e) {
   document.querySelectorAll(".card3d.match").forEach(x => x.classList.remove("match"));
   for (const x of document.querySelectorAll(".card3d.mine")) if (x._hand && x !== e) setPose(x, handPose(x._hand.i, x._hand.n));
   picked = e ? +e.dataset.id : null;
+  sendPeek(e);
   if (!e) return;
   setPose(e, handPose(e._hand.i, e._hand.n, true));
   const m = month(picked);
@@ -1105,9 +1282,10 @@ function renderLog() {
 }
 $("#logBtn").onclick = () => { $("#log").classList.toggle("hidden"); renderLog(); };
 async function hint() {
-  const b = $("#hintBtn"); if (b) b.disabled = true;
+  const b = $("#hintBtn");
+  if (b) { if (b.classList.contains("thinking")) return; b.disabled = true; b.classList.add("thinking"); b.innerHTML = `<span class="spin"></span>Thinking`; }
   const r = await api("/api/hint");
-  if (b) b.disabled = false;
+  if (b) { b.disabled = false; b.classList.remove("thinking"); b.textContent = "Hint"; }
   if (!r || r.error) { toast(r && r.error || "no hint"); return; }
   const a = r.action;
   document.querySelectorAll(".suggest").forEach(x => x.classList.remove("suggest"));
@@ -1174,6 +1352,7 @@ async function nextHand() {
 }
 
 // ------------------------------------------------------------------ settings and new games
+const PLATE_K = 1.95;                    // the name plates' scale (table.css .billboard > .plate)
 function fit() {
   // Scale the tilted table to the window, measured on screen: the hand stands up at the
   // front and perspective widens the near edge, so the flat size isn't what shows. Only
@@ -1190,26 +1369,31 @@ function fit() {
   // what must show: the content box, grown to every plate and pile at this card size
   const c = { l: CX - RING.rx - CW * TS * 0.6, r: CX + RING.rx + CW * TS * 0.6, t: G.content.t }, yb = G.mine.piles[0].y + 40;
   for (const st of seats(S ? S.n : 4, true)) {
-    for (const pl of st.piles) { c.l = Math.min(c.l, pl.x - pl.w / 2 - 6); c.r = Math.max(c.r, pl.x + pl.w / 2 + 6); }
-    c.l = Math.min(c.l, st.plate.x - 105); c.r = Math.max(c.r, st.plate.x + 105);
-    if (st !== seats(S ? S.n : 4, true)[0]) c.t = Math.min(c.t, st.plate.y - 70);
+    for (const pl of st.piles) { const b = pileBox(pl); c.l = Math.min(c.l, b.l - 6); c.r = Math.max(c.r, b.r + 6); }
+    c.l = Math.min(c.l, st.plate.x - 105 * PLATE_K); c.r = Math.max(c.r, st.plate.x + 105 * PLATE_K);
+    if (st !== seats(S ? S.n : 4, true)[0] && !st.plate.side) c.t = Math.min(c.t, st.plate.y - 70 * PLATE_K);
   }
+  // a side player's plate stays below the bar (only the top player's may rise into its middle)
+  const sides = seats(S ? S.n : 4, true).filter(st => st.plate.side)
+    .map((st, i) => probe(`fitSide${i}`, { x: st.plate.x, y: st.plate.y - 70 * PLATE_K + CH * 0.2, s: 0.4 }));
   const myPlate = seats(S ? S.n : 4, true)[0].plate;
   const ps = [probe("fitHandL", handPose(0, 8)), probe("fitHandR", handPose(7, 8)),
               probe("fitTL", { x: c.l + CW * 0.2, y: c.t + CH / 2, s: 0.4 }), probe("fitTR", { x: c.r - CW * 0.2, y: c.t + CH / 2, s: 0.4 }),
               probe("fitBL", { x: c.l + CW * 0.2, y: yb, s: 0.4 }), probe("fitBR", { x: c.r - CW * 0.2, y: yb, s: 0.4 }),
-              probe("fitPlate", { x: myPlate.x - 115 + CW * 0.2, y: myPlate.y, z: 30, rx: -tilt, s: 0.4 })];
+              probe("fitPlate", { x: myPlate.x - 115 * PLATE_K + CW * 0.2, y: myPlate.y, z: 30, rx: -tilt, s: 0.4 })];
   const narrow = innerWidth < 600;
   // room kept at the top: the bar's height, and headroom over the highest plate. Sideways
   // phones let the top plate rise into the bar's empty middle.
   const top = G.fitTop ?? (innerHeight < 500 || narrow ? 34 : 46), bottom = innerHeight - (narrow ? 110 : 8);
   const pad = G.fitPad ?? 34;
   const crop = G.handCrop || 1;          // how much of the hand must show
+  const bar = innerHeight < 500 || narrow ? 34 : 46;
   const measure = () => {
     const rs = ps.map((p, i) => { const r = p.getBoundingClientRect();
       return i < 2 ? { left: r.left, right: r.right, top: r.top, bottom: r.top + r.height * crop } : r; });
+    const st = sides.map(p => p.getBoundingClientRect().top - Math.max(0, bar - top));
     return { l: Math.min(...rs.map(r => r.left)), r: Math.max(...rs.map(r => r.right)),
-             t: Math.min(...rs.map(r => r.top)) - pad, b: Math.max(...rs.map(r => r.bottom)) };
+             t: Math.min(...rs.map(r => r.top), ...st) - pad, b: Math.max(...rs.map(r => r.bottom)) };
   };
   let f = 1, dy = 0;
   for (let i = 0; i < 3; i++) {
@@ -1223,6 +1407,51 @@ function fit() {
   root.setProperty("--fit", f); root.setProperty("--dy", `${dy}px`);
   world.offsetWidth;
   world.style.transition = "";
+  nudgePlates();
+}
+// The opponents' plates, after they're drawn or the view changes:
+// - brought forward toward you (PLATE_LIFT, in their own facing-you frame), then shrunk
+//   and slid back to the very place and size they had, so no card on the table is ever
+//   nearer and drawn over one;
+// - a plate grows upward from its foot as it gains chips or shown cards: one that would
+//   run off the top of the screen, or under the bar's buttons, comes down just enough.
+const PLATE_LIFT = 220;
+const lifts = new Map();                         // seat -> {lx, ly, lz, ls}: the plate's
+function nudgePlates() {
+  if (!S) return;
+  const bar = [...document.querySelectorAll("#topbar button, #topbar #info")].map(e => e.getBoundingClientRect()).filter(r => r.width);
+  const mid = (r) => [r.left + r.width / 2, r.top + r.height];
+  S.players.forEach((p, seat) => {
+    const pl = p._plate;
+    if (!seat || !pl || !pl.isConnected) return;
+    const set = (v) => { for (const [k, x] of Object.entries(v)) pl.style.setProperty(`--${k}`, k === "ls" ? x.toFixed(4) : `${x.toFixed(1)}px`); };
+    const L = { lx: 0, ly: 0, lz: 0, ls: 1, nudge: 0 };
+    set(L);
+    const r0 = pl.getBoundingClientRect();
+    if (!r0.height) return;
+    L.lz = PLATE_LIFT; set(L);
+    for (let i = 0; i < 2; i++) {                // back to its size and place (its foot)
+      const r = pl.getBoundingClientRect();
+      L.ls *= r0.height / r.height; set(L);
+      const r2 = pl.getBoundingClientRect(), k = pl.offsetHeight * PLATE_K * L.ls / r2.height;
+      const [x0, y0] = mid(r0), [x2, y2] = mid(r2);
+      L.lx += (x0 - x2) * k; L.ly += (y0 - y2) * k; set(L);
+    }
+    const r = pl.getBoundingClientRect();
+    let lim = 4;
+    for (const b of bar) if (b.left < r.right && b.right > r.left) lim = Math.max(lim, b.bottom + 4);
+    if (r.top < lim) { L.nudge = (lim - r.top) * pl.offsetHeight / r.height; set(L); }
+    lifts.set(seat, L);
+  });
+}
+// a label by an opponent's plate (what they say): brought forward with it
+function liftLike(seat, node) {
+  const L = lifts.get(seat);
+  if (!seat || !L) return node;
+  node.classList.add("lifted");
+  for (const k of ["lx", "ly", "lz"]) node.style.setProperty(`--${k}`, `${L[k]}px`);
+  node.style.setProperty("--ls", L.ls);
+  return node;
 }
 let deepNow = null;
 function relayout() {
@@ -1258,7 +1487,32 @@ addEventListener("resize", relayout);
     d.addEventListener("fullscreenchange", mark); d.addEventListener("webkitfullscreenchange", mark);
   }
 }
-$("#settingsBtn").onclick = () => $("#settings").classList.toggle("hidden");
+$("#settingsBtn").onclick = () => { $("#settings").classList.toggle("hidden"); if (!$("#settings").classList.contains("hidden")) renderCpuLevels(); };
+// the computer players' levels, which you (or the host) can change mid-game: each plays its
+// next move at the new level
+async function renderCpuLevels() {
+  const box = $("#cpuLevels");
+  box.innerHTML = "";
+  const r = await api("/api/cpus");
+  if (!r || !r.can_set || !r.cpus.length) return;
+  box.append(el("div", "sub", "Computer players"));
+  for (const c of r.cpus) {
+    const lab = el("label", "", `<span class="cpuname">${c.name}</span>`);
+    const sel = el("select");
+    for (const l of r.levels) { const o = el("option", "", l.name); o.value = l.name; o.title = l.about; if (l.name === c.level) o.selected = true; sel.append(o); }
+    sel.onchange = async () => {
+      sel.disabled = true;
+      const v = await api("/api/setcpu", { seat: c.seat, level: sel.value });
+      if (v && S && v.players) {             // new names on the plates; the next move is at the new level
+        S.players.forEach((p, i) => { if (v.players[i]) { p.name = v.players[i].name; p.kind = v.players[i].kind; } });
+        renderLabels();
+        roster = null;                       // the new-game dialog starts from these
+      }
+      renderCpuLevels();
+    };
+    lab.append(sel); box.append(lab);
+  }
+}
 $("#settingsClose").onclick = () => $("#settings").classList.add("hidden");
 $("#speed").onchange = (e) => { speed = +e.target.value; localStorage.setItem("gs-speed", speed); };
 $("#tilt").oninput = (e) => { tilt = +e.target.value; localStorage.setItem("gs-tilt", tilt); fit(); if (S) layoutAll(); };
@@ -1278,7 +1532,7 @@ async function openNew() {
     names.forEach((nm, i) => {
       const lab = el("label", "", `<span style="width:70px">Player ${i + 1}</span>`);
       const sel = el("select");
-      for (const p of roster.players) { const o = el("option", "", `${p.name} (${p.kind})`); o.value = p.name; if (p.name === nm) o.selected = true; sel.append(o); }
+      for (const p of roster.players) { const o = el("option", "", p.about ? `${p.name}: ${p.about}` : `${p.name} (${p.kind})`); o.value = p.name; if (p.name === nm) o.selected = true; sel.append(o); }
       lab.append(sel); picks.append(lab);
     });
   };
@@ -1364,8 +1618,107 @@ $("#look").onchange = (e) => setLook(e.target.value);
 // opts: code (room), cover(seat) for the host, onEnded(), newGame() and newLabel for the
 // New game button (solo and the Python server open the CPU picker)
 let started = false;
+// ------------------------------------------------------------------ the table's look
+// The dealer picks it for everyone (a winner's bonus: the winner deals next): a table, a
+// blanket over it, and the cards (skins.js; drawn by table.css).
+let skin = { ...DEFAULT_SKIN };
+function applySkin(v) {
+  skin = readSkin(v);
+  const d = document.documentElement.dataset;
+  d.table = skin.table; d.cloth = skin.cloth; d.cards = skin.cards;
+}
+const sameSkin = (a, b) => JSON.stringify(readSkin(a)) === JSON.stringify(readSkin(b));
+const iDeal = () => !!(S && S.players[0] && S.players[0].dealer);
+function drawSkinBtn() {
+  const b = $("#skinBtn");
+  b.classList.toggle("hidden", !S);
+  b.title = iDeal() ? "Pick the table (you're dealing)" : "The dealer picks the table";
+  b.classList.toggle("mine", iDeal());
+  nudgePlates();                                 // the bar's buttons may have moved
+}
+// each preview shows its own choice only: it names all three parts, so none carry over
+const preview = (part, name) => {
+  const look = { ...skin, cloth: "none", [part]: name };
+  const at = `data-table="${look.table}" data-cloth="${look.cloth}" data-cards="${look.cards}"`;
+  if (part === "cards") return `<span class="tile cards" ${at}><i></i><b></b></span>`;
+  if (part === "cloth") return `<span class="tile cloth${name === "none" ? " bare" : ""}" ${at}></span>`;
+  return `<span class="tile table" ${at}></span>`;
+};
+function openSkins() {
+  closeMenu();
+  const m = el("div", "menu skins"); m.id = "menu";
+  m.onclick = (e) => e.stopPropagation();          // stays open for the next choice
+  m.append(el("div", "sub", iDeal() ? "You're dealing: pick the table" : `${dealerName()} is dealing and picks the table`));
+  const heads = { table: "Table", cloth: "Blanket", cards: "Cards" };
+  for (const [part, list] of Object.entries(SKIN_PARTS)) {
+    m.append(el("h4", "", heads[part]));
+    const grid = el("div", "swatches");
+    for (const k of list) {
+      const b = el("button", "swatch" + (k.name === skin[part] ? " on" : ""), `${preview(part, k.name)}<span>${k.label}${k.ko ? `<small>${k.ko}</small>` : ""}</span>`);
+      b.disabled = !iDeal();
+      b.onclick = () => {
+        pickSkin({ [part]: k.name });
+        grid.querySelectorAll(".swatch").forEach(x => x.classList.toggle("on", x === b));
+      };
+      grid.append(b);
+    }
+    m.append(grid);
+  }
+  const r = $("#skinBtn").getBoundingClientRect();
+  m.style.left = `${Math.max(8, Math.min(innerWidth - 328, r.right - 320))}px`; m.style.top = `${r.bottom + 6}px`;
+  document.body.append(m);
+  setTimeout(() => document.addEventListener("click", closeMenu, { once: true }), 0);
+}
+const dealerName = () => { const d = S && S.players.find(p => p.dealer); return d ? d.name : "The dealer"; };
+async function pickSkin(part) {
+  if (!iDeal()) return;
+  const before = skin;
+  applySkin({ ...skin, ...part });
+  saveSkin(skin);
+  if (!backend.shared) return;                    // the Python server: just this screen
+  try { await backend.call("/api/skin", { skin: part }); }
+  catch (e) { applySkin(before); toast(String(e.message || e)); }
+}
+// Reactions: shown by the sender's name on everyone's screen
+const REACTS = ["아이고!", "ㅋㅋㅋ", "👏", "😱", "😤", "Nice!", "Go! Go!", "🙏"];
+let lastReact = 0;
+function openReacts() {
+  closeMenu();
+  const m = el("div", "menu reacts"); m.id = "menu";
+  for (const r of REACTS) { const b = el("button", "react", r); b.onclick = () => { closeMenu(); sendReact(r); }; m.append(b); }
+  const r = $("#reactBtn").getBoundingClientRect();
+  m.style.left = `${Math.max(8, Math.min(innerWidth - 250, r.left - 100))}px`; m.style.top = `${r.bottom + 6}px`;
+  document.body.append(m);
+  setTimeout(() => document.addEventListener("click", closeMenu, { once: true }), 0);
+}
+async function sendReact(r) {
+  if (Date.now() - lastReact < 1200 || !S) return;
+  lastReact = Date.now();
+  showReact(0, r);
+  if (backend.shared) { try { await backend.call("/api/react", { r }); } catch { /* it showed here */ } }
+}
+function showReact(seat, r) {
+  if (!S || !S.players[seat]) return;
+  const g = seats(S.n)[seat].plate;
+  // over your plate; under the others' (theirs sit near the top of the screen)
+  const node = el("div", "speech react" + (/^\p{Extended_Pictographic}/u.test(r) ? " emoji" : "") + (seat ? " below" : ""), r);
+  const b = billboard(g.x, seat ? g.y + 12 : g.y - 70 * PLATE_K, 130, liftLike(seat, node));
+  b.animate([{ opacity: 0, transform: b.style.transform + " scale(.6)" }, { opacity: 1, transform: b.style.transform + " scale(1.08)", offset: 0.08 },
+             { opacity: 1, transform: b.style.transform, offset: 0.16 }, { opacity: 1, transform: b.style.transform, offset: 0.85 }, { opacity: 0, transform: b.style.transform }],
+            { duration: 2600 }).finished.then(() => b.remove());
+}
+function onNotice(m) {
+  if (m.kind === "peek" && m.seat !== 0) setPeek(m.seat, m.i, m.of);
+  else if (m.kind === "react" && m.seat !== 0) showReact(m.seat, m.r);
+  else if (m.kind === "skin") applySkin(m.skin);
+}
+$("#skinBtn").onclick = (e) => { e.stopPropagation(); $("#menu.skins") ? closeMenu() : openSkins(); };
+$("#reactBtn").onclick = (e) => { e.stopPropagation(); $("#menu.reacts") ? closeMenu() : openReacts(); };
+
 export async function startTable(be, opts = {}) {
   backend = be; OPTS = opts;
+  be.onNotice = onNotice;
+  applySkin(be.shared ? skin : savedSkin());
   $("#newgame").textContent = opts.newLabel || "New game";
   $("#newgame").classList.toggle("hidden", opts.newGame === false);
   $("#table-ui").classList.remove("hidden");
@@ -1418,4 +1771,5 @@ function drawDirection() {
   }
   svg.innerHTML = `<title>Play goes counterclockwise</title>${out}`;
 }
-window.gsDebug = () => ({ S, cards: [...cards.keys()], hovering: hovering && { id: hovering.id, options: hovering.options } });
+window.gsDebug = () => ({ S, cards: [...cards.keys()], hovering: hovering && { id: hovering.id, options: hovering.options },
+  tableSlots, blindTarget, setStacks: (pairs) => { STK = new Map(pairs); }, fromFan, cardEl, setPeek, relabel: () => renderLabels() });
