@@ -7,9 +7,10 @@
 //   RemoteBackend  a screen in another browser, through a PeerJS data connection
 //   Host / Guest   the room: a code, the lobby, connections and reconnections
 
-import { Rng } from "./engine.js?v=f483349885";
-import { loadHard, bestAction } from "./nnagent.js?v=f483349885";
-import { TableGame, makeAgent, rotateView, actionJson, friendlyText } from "./tablegame.js?v=f483349885";
+import { Rng } from "./engine.js?v=f78982dc14";
+import { loadHard, bestAction } from "./nnagent.js?v=f78982dc14";
+import { readSkin, savedSkin, DEFAULT_SKIN } from "./skins.js?v=f78982dc14";
+import { TableGame, makeAgent, rotateView, actionJson, friendlyText } from "./tablegame.js?v=f78982dc14";
 
 export const CPU_KINDS = [
   { name: "Easy", kind: "random", about: "plays anything, like a beginner" },
@@ -17,6 +18,9 @@ export const CPU_KINDS = [
   { name: "Hard", kind: "hard", about: "a network trained on millions of hands" },
 ];
 export const DEFAULT_CPU = "Medium";
+// what players can send each other mid-game (shown by their name)
+export const REACTIONS = ["아이고!", "ㅋㅋㅋ", "👏", "😱", "😤", "Nice!", "Go! Go!", "🙏"];
+
 const OLD_CPU = { Greedy: "Medium", Random: "Easy" };      // names saved by earlier versions
 export const cpuLevel = (name) => CPU_KINDS.find(k => k.name === (OLD_CPU[name] || name)) || CPU_KINDS[1];
 // the CPUs named after their level, numbered when there's more than one of a level
@@ -39,8 +43,12 @@ const PING = 2000, SILENT = 6000; // heartbeats: a connection quiet this long ha
 export class GameCore {
   // seats: [{name, kind: "person" | "greedy" | "random", token?}]; options.stakes {amount, unit}
   // controller: the seat that may change the CPUs (you, or the host)
-  constructor(seats, { stakes = null, seed = null, mode = "solo", onChange = null, controller = 0 } = {}) {
+  // skin: the table's look, which the dealer picks for everyone (skins.js)
+  constructor(seats, { stakes = null, seed = null, mode = "solo", onChange = null, controller = 0, skin = DEFAULT_SKIN } = {}) {
     this.mode = mode;
+    this.skin = readSkin(skin);
+    this.listeners = new Set();   // fn({kind, seat, ...}): news that can't wait for a move
+    this.lastReact = new Map();   // seat -> when it last reacted
     this.controller = controller;
     this.stakes = stakes;
     this.onChange = onChange;
@@ -121,8 +129,11 @@ export class GameCore {
       paused: pausedSeat === null ? null : { seat: R(pausedSeat), name: this.people.get(pausedSeat).name },
     };
     if (this.mode === "solo") v.room.people = [];
+    v.skin = this.skin;
     return v;
   }
+  // reactions and the table's look go out at once to everyone (seat: absolute)
+  notice(msg) { for (const f of this.listeners) { try { f(msg); } catch { /* one bad listener */ } } }
 
   // the Python server's API, for `seat`
   async request(seat, path, body = {}) {
@@ -130,6 +141,29 @@ export class GameCore {
     const hand = body.hand ?? null, since = body.since ?? 0;
     const me = this.people.get(seat);
     if (path === "/api/state") return this.view(seat, hand, since);
+    if (path === "/api/react") {
+      const r = REACTIONS.indexOf(body.r);
+      if (r < 0) throw new Error("unknown reaction");
+      const now = Date.now();
+      if (now - (this.lastReact.get(seat) || 0) < 1200) return { ok: false };     // no floods
+      this.lastReact.set(seat, now);
+      this.notice({ kind: "react", seat, r: REACTIONS[r] });
+      return { ok: true };
+    }
+    if (path === "/api/peek") {          // the card in your hand you're lifting, for the others
+      const i = body.i === null ? null : body.i | 0, of = body.of | 0;
+      if (i !== null && !(of >= 1 && of <= 12 && i >= 0 && i < of)) throw new Error("bad peek");
+      this.notice({ kind: "peek", seat, i, of });
+      return { ok: true };
+    }
+    if (path === "/api/skin") {
+      if (g.state.dealer !== seat) throw new Error("only the dealer picks the table");
+      const next = readSkin(body.skin, this.skin);     // the parts it names, the rest kept
+      if (!body.skin || typeof body.skin !== "object" || !Object.keys(body.skin).every(k => k in next && next[k] === body.skin[k])) throw new Error("unknown table");
+      this.skin = next;
+      this.notice({ kind: "skin", seat, skin: this.skin });
+      return { ok: true, skin: this.skin };
+    }
     if (path === "/api/cpus")
       return { levels: CPU_KINDS.map(k => ({ name: k.name, about: k.about })), cpus: this.cpus(), can_set: seat === this.controller };
     if (path === "/api/setcpu") {
@@ -199,8 +233,13 @@ export class GameCore {
 
 // ------------------------------------------------------------------ screens
 // `live`: the game can change while it's your turn (the table watches for that)
+// onNotice (set by the table): reactions and the table's look, seats renumbered for you
 export class LocalBackend {
-  constructor(core, seat) { this.core = core; this.seat = seat; this.live = true; }
+  constructor(core, seat) {
+    this.core = core; this.seat = seat; this.live = true; this.shared = true;
+    this.listen = (m) => this.onNotice?.({ ...m, seat: (m.seat - this.seat + core.n) % core.n });
+    core.listeners.add(this.listen);
+  }
   async call(path, body) { return this.core.request(this.seat, path, body); }
 }
 
@@ -210,8 +249,11 @@ export class SoloBackend {
   newGame(cpus) {
     cpus = cpus.map(c => cpuLevel(c).name);
     const seats = nameCpus([{ name: this.name, kind: "person" }, ...cpus.map(c => ({ name: c, kind: cpuLevel(c).kind }))]);
+    const skin = this.core ? this.core.skin : savedSkin();
     if (this.core) this.core.end();
-    this.core = new GameCore(seats, { mode: "solo" });
+    this.core = new GameCore(seats, { mode: "solo", skin });
+    this.core.listeners.add((m) => this.onNotice?.(m));      // you're seat 0
+    this.shared = true;
     this.cpus = cpus;
   }
   async call(path, body) {
@@ -229,7 +271,10 @@ export class SoloBackend {
 }
 
 export class RemoteBackend {
-  constructor(guest) { this.guest = guest; this.live = true; }
+  constructor(guest, seat) {
+    this.guest = guest; this.seat = seat; this.live = true; this.shared = true;
+    guest.onNotice = (m) => this.onNotice?.({ ...m, seat: (m.seat - this.seat + m.n) % m.n });
+  }
   call(path, body) { return this.guest.request(path, body); }
 }
 
@@ -369,7 +414,9 @@ export class Host {
     const seats = this.seats.map((s, i) => ({ ...s, name: unique[i] }));
     this.seatOf = new Map(seats.filter(s => s.token).map(s => [s.token, seats.indexOf(s)]));
     this.core = new GameCore(seats, { mode: "online", stakes: this.stakes.amount ? this.stakes : null,
-      onChange: () => this.onGameChange?.(), controller: this.seatOf.get(token()) });
+      onChange: () => this.onGameChange?.(), controller: this.seatOf.get(token()), skin: savedSkin() });
+    const n = seats.length;
+    this.core.listeners.add((m) => { for (const [tok, c] of this.conns) if (this.seatOf.has(tok) && c.open) c.send({ t: "notice", msg: { ...m, n } }); });
     this.mySeat = 0;
     this.lobbyChanged();
     for (const [tok, c] of this.conns) if (this.seatOf.has(tok)) c.send({ t: "start", seat: this.seatOf.get(tok) });
@@ -424,7 +471,8 @@ export class Guest {
   receive(msg) {
     if (msg.t === "ping") return;
     if (msg.t === "lobby") this.onLobby?.(msg.lobby);
-    else if (msg.t === "start") this.onStart?.(new RemoteBackend(this), msg.seat);
+    else if (msg.t === "start") this.onStart?.(new RemoteBackend(this, msg.seat), msg.seat);
+    else if (msg.t === "notice") this.onNotice?.(msg.msg);
     else if (msg.t === "ended") {
       for (const [, p] of this.pending) p.reject(new Error("The game is over"));
       this.pending.clear();

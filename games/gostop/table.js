@@ -1,8 +1,9 @@
 // The table: cards in a tilted 3D scene, moved by the engine's events. The game itself is
 // behind a backend: the Python server (gostop/table.py), or the engine in this browser or
 // the host's (online.js). startTable() opens the table on one.
-import { sfx, unlock, sound, setSound } from "./audio.js?v=f483349885";
-import { confetti, sparks, shake, motion, setReduced } from "./fx.js?v=f483349885";
+import { sfx, unlock, sound, setSound } from "./audio.js?v=f78982dc14";
+import { confetti, sparks, shake, motion, setReduced } from "./fx.js?v=f78982dc14";
+import { SKIN_PARTS, DEFAULT_SKIN, readSkin, savedSkin, saveSkin } from "./skins.js?v=f78982dc14";
 
 // ------------------------------------------------------------------ geometry (world units)
 // Two tables: a wide one, and a deep one for phones held upright.
@@ -208,7 +209,9 @@ function seats(n, full = false) {
     if (kind === "top") {
       const g = G.top;
       const k = U ? U / g.s : o;
-      out.push({ plate: { x: zx, y: g.plateY }, piles: PILES.map((_, i) => ({ x: zx + (i - 1.5) * g.step * k, y: g.pilesY, w: g.w * k, s: g.s * k })) });
+      // turned to face them: from their left (your right), junk's extra rows nearer them
+      out.push({ plate: { x: zx, y: g.plateY }, piles: PILES.map((_, i) => ({ x: zx - (i - 1.5) * g.step * k, y: g.pilesY, w: g.w * k, s: g.s * k, rz: 180,
+                 label: { y: g.pilesY + CH * g.s * k / 2 + 2, above: false } })) });
     } else {
       const g = G.side;
       const k = U ? U / g.s : o;
@@ -345,6 +348,67 @@ function pilePose(seat, kind, i, count) {
 function seatPose(seat) {
   const p = seats(S.n)[seat].plate;
   return { x: p.x, y: p.y, z: 90, ry: 180, s: 0.7 };
+}
+// ------------------------------------------------------------------ the others' hands
+// Each opponent's plate holds a fan of backs. The card they're lifting rises (a person's
+// real hover or tap, sent from their screen; a CPU "considers" one just before it plays),
+// and a played card leaves from its place in the fan.
+const peeks = new Map();                         // seat -> {i, of}: their lifted card, i of `of`
+const fanOf = (seat) => { const pl = S && S.players[seat] && S.players[seat]._plate; return pl ? [...pl.querySelectorAll(".held i")] : []; };
+function fanIndex(seat) {
+  const f = fanOf(seat), pk = peeks.get(seat);
+  if (!f.length || seat !== S.current) return -1;      // (a late one, after their turn)
+  // their hand as you see it from across the table: their leftmost card is on your right
+  if (pk) return Math.max(0, Math.min(f.length - 1, Math.round((pk.of > 1 ? (pk.of - 1 - pk.i) / (pk.of - 1) : 0.5) * (f.length - 1))));
+  return -1;
+}
+function showPeek(seat) {
+  const f = fanOf(seat), k = fanIndex(seat);
+  f.forEach((x, j) => x.classList.toggle("up", j === k));
+}
+function setPeek(seat, i, of) {
+  if (i === null || i === undefined) peeks.delete(seat); else peeks.set(seat, { i, of });
+  showPeek(seat);
+}
+// a card leaving seat's hand: from the lifted one (else one of the middle ones), which goes
+async function fromFan(seat, think = false) {
+  const f = fanOf(seat);
+  if (!f.length) return seatPose(seat);
+  let k = fanIndex(seat);
+  if (k < 0) {
+    k = Math.floor(f.length / 2 + (Math.random() - 0.5) * Math.min(f.length, 4));
+    k = Math.max(0, Math.min(f.length - 1, k));
+    if (think) { f[k].classList.add("up"); await sleep(300); }
+  }
+  const mini = f[k], plate = S.players[seat]._plate;
+  const mr = mini.getBoundingClientRect(), pr = plate.getBoundingClientRect();
+  peeks.delete(seat);
+  mini.classList.remove("up"); mini.classList.add("gone");
+  if (!pr.width || !mr.width) return seatPose(seat);
+  // the mini card's place on the plate, then in the world: the plate hangs from its anchor
+  // (its bottom centre), PLATE_K times its size, turned to face you
+  // (brought forward and shrunk back by nudgePlates: L; a point (x, y, z) in the frame
+  // facing you is (x, y cos t + z sin t, z cos t - y sin t) in the world)
+  const g = seats(S.n)[seat].plate, w = plate.offsetWidth, h = plate.offsetHeight;
+  const L = lifts.get(seat) || { lx: 0, ly: 0, lz: 0, ls: 1, nudge: 0 }, K = PLATE_K * L.ls;
+  const bx = L.lx + ((mr.left + mr.width / 2 - pr.left) / pr.width - 0.5) * w * K;
+  const by = L.ly + (L.nudge + ((mr.top + mr.height / 2 - pr.top) / pr.height - 1) * h) * K, bz = L.lz + 2;
+  const t = tilt * Math.PI / 180;
+  return { x: g.x + bx, y: g.y + by * Math.cos(t) + bz * Math.sin(t), z: 60 + bz * Math.cos(t) - by * Math.sin(t), rx: -tilt, ry: 180,
+           s: (mini.offsetHeight * K) / CH };
+}
+// yours, sent to the others while it's your turn (a few a second at most)
+let peekSent = null, peekTimer = null;
+function sendPeek(e) {
+  const v = e && e._hand && S && S.your_turn ? { i: e._hand.i, of: e._hand.n } : null;
+  if (!backend || !backend.shared || !S || S.n < 2) return;
+  clearTimeout(peekTimer);
+  peekTimer = setTimeout(() => {
+    const key = JSON.stringify(v);
+    if (key === peekSent) return;
+    peekSent = key;
+    backend.call("/api/peek", v || { i: null }).catch(() => {});
+  }, 90);
 }
 
 // ------------------------------------------------------------------ table layout
@@ -509,7 +573,9 @@ function renderLabels() {
     if (p.go_count && !S.result) chips.push(`<span class="chip" title="can declare again from this score">next at ${p.declare_at}</span>`);
     if (p.pibak_danger && !S.result) chips.push(`<span class="chip warn" title="1 to 5 junk while someone scores junk: you'd pay double">피박 danger</span>`);
     if (p.status === "folded") chips.push(`<span class="chip">${p.forced ? (p.sale ? `sold +${p.sale * 3}` : "sat out") : "folded"}</span>`);
-    const backs = seat === 0 ? "" : `<span class="backs">${"<i></i>".repeat(p.hand_size)}</span>${p.hand_size}`;
+    // the others' hands: a fan of backs, the card they're lifting raised
+    const backs = seat === 0 || !p.hand_size ? "" : `<span class="held">${Array.from({ length: p.hand_size }, (_, j) =>
+      `<i style="--k:${(j - (p.hand_size - 1) / 2).toFixed(1)}"></i>`).join("")}</span>`;
     const rev = seat === 0 || !p.revealed.length ? "" :
       `<div class="rev" title="shown when shaking">${p.revealed.map(c => `<img src="${c.img}" alt="">`).join("")}</div>`;
     const tot = p.total;
@@ -521,6 +587,7 @@ function renderLabels() {
       <span class="spacer"></span><span class="total ${tot > 0 ? "pos" : tot < 0 ? "neg" : ""}">${money(tot)}</span></div>${rev}`;
     billboard(g.plate.x, g.plate.y, seat === 0 ? 30 : 60, plate);
     p._plate = plate;
+    if (seat) showPeek(seat);
     plate.classList.add("open");
     plate.title = `See ${seat === 0 ? "your" : p.name + "'s"} captured cards`;
     plate.onclick = (e) => { e.stopPropagation(); showCaptures(seat); };
@@ -541,30 +608,35 @@ function renderLabels() {
       } else billboard(pos.x, pos.y - CH * pos.s / 2 - 2, 4, cap);
     }
   });
+  nudgePlates();
 }
 function topInfo() {
-  const bits = [`Hand ${S.hand_no}`, `Go/Stop from ${S.threshold} points`];
+  const bits = [`Hand ${S.hand_no}`];
   if (OPTS.code) bits.unshift(`<span class="chip">room ${OPTS.code}</span>`);
   if (S.room && S.room.stakes) bits.push(`${money(1, true)} a point`);
   if (S.nagari_bonus) bits.push(`<span class="chip go">nagari bonus +${S.nagari_bonus}</span>`);
   $("#info").innerHTML = bits.join(" · ");
+  nudgePlates();
 }
 function speech(seat, text, ms = 900) {
   const g = seats(S.n)[seat].plate;
-  const b = billboard(g.x, g.y - 60, 120, el("div", "speech", text));
+  const b = billboard(g.x, g.y - 60, 120, liftLike(seat, el("div", "speech", text)));
   b.animate([{ opacity: 0 }, { opacity: 1, offset: 0.15 }, { opacity: 1, offset: 0.8 }, { opacity: 0 }], { duration: ms / speed })
     .finished.then(() => b.remove());
 }
+// A big moment's banner: it pops in and out as quickly as ever but stays up long enough
+// to read (longer when there's a line under it)
 async function banner(text, sub = "", ms = 1100) {
   const b = $("#banner");
   b.innerHTML = text + (sub ? `<small>${sub}</small>` : "");
+  const pop = 0.3 * 1100, out = 0.2 * 1100, hold = ms - 0.5 * 1100 + (sub ? 450 : 250), T = pop + hold + out;
   await b.animate([
     { opacity: 0, transform: "translate(-50%,-50%) scale(.4) rotate(-6deg)" },
-    { opacity: 1, transform: "translate(-50%,-50%) scale(1.15) rotate(2deg)", offset: 0.18 },
-    { opacity: 1, transform: "translate(-50%,-50%) scale(1)", offset: 0.3 },
-    { opacity: 1, transform: "translate(-50%,-50%) scale(1)", offset: 0.8 },
+    { opacity: 1, transform: "translate(-50%,-50%) scale(1.15) rotate(2deg)", offset: 0.18 * 1100 / T },
+    { opacity: 1, transform: "translate(-50%,-50%) scale(1)", offset: pop / T },
+    { opacity: 1, transform: "translate(-50%,-50%) scale(1)", offset: (pop + hold) / T },
     { opacity: 0, transform: "translate(-50%,-60%) scale(.95)" },
-  ], { duration: ms / speed, easing: "ease-out" }).finished;
+  ], { duration: T / speed, easing: "ease-out" }).finished;
 }
 
 // ------------------------------------------------------------------ placing everything from a state
@@ -779,7 +851,7 @@ async function runEvents(events, next) {
         stopHover();
         const top = topOfMonth(table, month(ev.cards[0]));
         for (const id of ev.cards) {
-          const e = cards.get(id) || getCard(id, seatPose(seat));
+          const e = cards.get(id) || getCard(id, await fromFan(seat));
           e.classList.remove("mine", "dim");
           if (top !== null) STK.set(id, top);
           table.push(id);
@@ -794,7 +866,7 @@ async function runEvents(events, next) {
       case "play": {
         LAST.push(ev.card);
         stopHover();
-        const e = cards.get(ev.card) || getCard(ev.card, seatPose(seat));
+        const e = cards.get(ev.card) || getCard(ev.card, await fromFan(seat, true));
         e.classList.remove("mine", "dim");
         e.onclick = null;
         played = ev.card;
@@ -994,13 +1066,17 @@ async function show(next) {
     document.querySelectorAll(".card3d:not(.probe)").forEach(dropCard);
     shadowLayer.innerHTML = "";
     const nBefore = S && S.n;
-    S = next; remember(S); LAST = [];
+    S = next; remember(S); LAST = []; peeks.clear();
     if (S.n !== nBefore) fit();
     $("#resultDialog").classList.add("hidden");
     drawDeck(48);
     layoutAll(true);
     sfx.whoosh();
     await sleep(900);
+    if (backend.shared && S.skin) applySkin(S.skin);
+    if (iDeal() && OPTS.skinNudge !== false) {           // your deal: your pick of the table
+      const b = $("#skinBtn"); b.classList.remove("hidden"); b.classList.add("pulse"); setTimeout(() => b.classList.remove("pulse"), 5000);
+    }
     if ((next.log || []).some(l => l.startsWith("redeal"))) await banner("Redeal", "All four of a month were on the table", 1500);
     const special = next.events.find(e => ["chongtong", "nagari", "win"].includes(e.kind));
     if (special) await runEvents([special], next);
@@ -1013,6 +1089,8 @@ async function show(next) {
     stopHover();
     layoutAll();
   }
+  if (backend.shared && S.skin && !sameSkin(S.skin, skin)) applySkin(S.skin);
+  drawSkinBtn();
   renderPrompt();
   if (S.result) setTimeout(showResult, 700 / speed);
 }
@@ -1127,6 +1205,7 @@ world.addEventListener("mouseover", (ev) => {
   const e = ev.target.closest(".card3d.mine");
   if (!e || !e._hand || !S || busy) return;
   setPose(e, handPose(e._hand.i, e._hand.n, true));
+  if (pointer === "mouse") sendPeek(e);
   const m = month(+e.dataset.id);
   for (const [id, c] of cards) if (!c.classList.contains("mine") && S.table.some(t => t.id === id) && month(id) === m) c.classList.add("match");
 });
@@ -1135,6 +1214,7 @@ world.addEventListener("mouseout", (ev) => {
   if (!e || !e._hand) return;
   if (cards.get(+e.dataset.id) === e && S.hand.some(c => c.id === +e.dataset.id)) setPose(e, handPose(e._hand.i, e._hand.n));
   document.querySelectorAll(".card3d.match").forEach(x => x.classList.remove("match"));
+  if (pointer === "mouse" && picked === null) sendPeek(null);
 });
 let pointer = "mouse", picked = null;
 world.addEventListener("pointerdown", (ev) => { pointer = ev.pointerType; });
@@ -1143,6 +1223,7 @@ function pick(e) {
   document.querySelectorAll(".card3d.match").forEach(x => x.classList.remove("match"));
   for (const x of document.querySelectorAll(".card3d.mine")) if (x._hand && x !== e) setPose(x, handPose(x._hand.i, x._hand.n));
   picked = e ? +e.dataset.id : null;
+  sendPeek(e);
   if (!e) return;
   setPose(e, handPose(e._hand.i, e._hand.n, true));
   const m = month(picked);
@@ -1326,6 +1407,51 @@ function fit() {
   root.setProperty("--fit", f); root.setProperty("--dy", `${dy}px`);
   world.offsetWidth;
   world.style.transition = "";
+  nudgePlates();
+}
+// The opponents' plates, after they're drawn or the view changes:
+// - brought forward toward you (PLATE_LIFT, in their own facing-you frame), then shrunk
+//   and slid back to the very place and size they had, so no card on the table is ever
+//   nearer and drawn over one;
+// - a plate grows upward from its foot as it gains chips or shown cards: one that would
+//   run off the top of the screen, or under the bar's buttons, comes down just enough.
+const PLATE_LIFT = 220;
+const lifts = new Map();                         // seat -> {lx, ly, lz, ls}: the plate's
+function nudgePlates() {
+  if (!S) return;
+  const bar = [...document.querySelectorAll("#topbar button, #topbar #info")].map(e => e.getBoundingClientRect()).filter(r => r.width);
+  const mid = (r) => [r.left + r.width / 2, r.top + r.height];
+  S.players.forEach((p, seat) => {
+    const pl = p._plate;
+    if (!seat || !pl || !pl.isConnected) return;
+    const set = (v) => { for (const [k, x] of Object.entries(v)) pl.style.setProperty(`--${k}`, k === "ls" ? x.toFixed(4) : `${x.toFixed(1)}px`); };
+    const L = { lx: 0, ly: 0, lz: 0, ls: 1, nudge: 0 };
+    set(L);
+    const r0 = pl.getBoundingClientRect();
+    if (!r0.height) return;
+    L.lz = PLATE_LIFT; set(L);
+    for (let i = 0; i < 2; i++) {                // back to its size and place (its foot)
+      const r = pl.getBoundingClientRect();
+      L.ls *= r0.height / r.height; set(L);
+      const r2 = pl.getBoundingClientRect(), k = pl.offsetHeight * PLATE_K * L.ls / r2.height;
+      const [x0, y0] = mid(r0), [x2, y2] = mid(r2);
+      L.lx += (x0 - x2) * k; L.ly += (y0 - y2) * k; set(L);
+    }
+    const r = pl.getBoundingClientRect();
+    let lim = 4;
+    for (const b of bar) if (b.left < r.right && b.right > r.left) lim = Math.max(lim, b.bottom + 4);
+    if (r.top < lim) { L.nudge = (lim - r.top) * pl.offsetHeight / r.height; set(L); }
+    lifts.set(seat, L);
+  });
+}
+// a label by an opponent's plate (what they say): brought forward with it
+function liftLike(seat, node) {
+  const L = lifts.get(seat);
+  if (!seat || !L) return node;
+  node.classList.add("lifted");
+  for (const k of ["lx", "ly", "lz"]) node.style.setProperty(`--${k}`, `${L[k]}px`);
+  node.style.setProperty("--ls", L.ls);
+  return node;
 }
 let deepNow = null;
 function relayout() {
@@ -1492,8 +1618,107 @@ $("#look").onchange = (e) => setLook(e.target.value);
 // opts: code (room), cover(seat) for the host, onEnded(), newGame() and newLabel for the
 // New game button (solo and the Python server open the CPU picker)
 let started = false;
+// ------------------------------------------------------------------ the table's look
+// The dealer picks it for everyone (a winner's bonus: the winner deals next): a table, a
+// blanket over it, and the cards (skins.js; drawn by table.css).
+let skin = { ...DEFAULT_SKIN };
+function applySkin(v) {
+  skin = readSkin(v);
+  const d = document.documentElement.dataset;
+  d.table = skin.table; d.cloth = skin.cloth; d.cards = skin.cards;
+}
+const sameSkin = (a, b) => JSON.stringify(readSkin(a)) === JSON.stringify(readSkin(b));
+const iDeal = () => !!(S && S.players[0] && S.players[0].dealer);
+function drawSkinBtn() {
+  const b = $("#skinBtn");
+  b.classList.toggle("hidden", !S);
+  b.title = iDeal() ? "Pick the table (you're dealing)" : "The dealer picks the table";
+  b.classList.toggle("mine", iDeal());
+  nudgePlates();                                 // the bar's buttons may have moved
+}
+// each preview shows its own choice only: it names all three parts, so none carry over
+const preview = (part, name) => {
+  const look = { ...skin, cloth: "none", [part]: name };
+  const at = `data-table="${look.table}" data-cloth="${look.cloth}" data-cards="${look.cards}"`;
+  if (part === "cards") return `<span class="tile cards" ${at}><i></i><b></b></span>`;
+  if (part === "cloth") return `<span class="tile cloth${name === "none" ? " bare" : ""}" ${at}></span>`;
+  return `<span class="tile table" ${at}></span>`;
+};
+function openSkins() {
+  closeMenu();
+  const m = el("div", "menu skins"); m.id = "menu";
+  m.onclick = (e) => e.stopPropagation();          // stays open for the next choice
+  m.append(el("div", "sub", iDeal() ? "You're dealing: pick the table" : `${dealerName()} is dealing and picks the table`));
+  const heads = { table: "Table", cloth: "Blanket", cards: "Cards" };
+  for (const [part, list] of Object.entries(SKIN_PARTS)) {
+    m.append(el("h4", "", heads[part]));
+    const grid = el("div", "swatches");
+    for (const k of list) {
+      const b = el("button", "swatch" + (k.name === skin[part] ? " on" : ""), `${preview(part, k.name)}<span>${k.label}${k.ko ? `<small>${k.ko}</small>` : ""}</span>`);
+      b.disabled = !iDeal();
+      b.onclick = () => {
+        pickSkin({ [part]: k.name });
+        grid.querySelectorAll(".swatch").forEach(x => x.classList.toggle("on", x === b));
+      };
+      grid.append(b);
+    }
+    m.append(grid);
+  }
+  const r = $("#skinBtn").getBoundingClientRect();
+  m.style.left = `${Math.max(8, Math.min(innerWidth - 328, r.right - 320))}px`; m.style.top = `${r.bottom + 6}px`;
+  document.body.append(m);
+  setTimeout(() => document.addEventListener("click", closeMenu, { once: true }), 0);
+}
+const dealerName = () => { const d = S && S.players.find(p => p.dealer); return d ? d.name : "The dealer"; };
+async function pickSkin(part) {
+  if (!iDeal()) return;
+  const before = skin;
+  applySkin({ ...skin, ...part });
+  saveSkin(skin);
+  if (!backend.shared) return;                    // the Python server: just this screen
+  try { await backend.call("/api/skin", { skin: part }); }
+  catch (e) { applySkin(before); toast(String(e.message || e)); }
+}
+// Reactions: shown by the sender's name on everyone's screen
+const REACTS = ["아이고!", "ㅋㅋㅋ", "👏", "😱", "😤", "Nice!", "Go! Go!", "🙏"];
+let lastReact = 0;
+function openReacts() {
+  closeMenu();
+  const m = el("div", "menu reacts"); m.id = "menu";
+  for (const r of REACTS) { const b = el("button", "react", r); b.onclick = () => { closeMenu(); sendReact(r); }; m.append(b); }
+  const r = $("#reactBtn").getBoundingClientRect();
+  m.style.left = `${Math.max(8, Math.min(innerWidth - 250, r.left - 100))}px`; m.style.top = `${r.bottom + 6}px`;
+  document.body.append(m);
+  setTimeout(() => document.addEventListener("click", closeMenu, { once: true }), 0);
+}
+async function sendReact(r) {
+  if (Date.now() - lastReact < 1200 || !S) return;
+  lastReact = Date.now();
+  showReact(0, r);
+  if (backend.shared) { try { await backend.call("/api/react", { r }); } catch { /* it showed here */ } }
+}
+function showReact(seat, r) {
+  if (!S || !S.players[seat]) return;
+  const g = seats(S.n)[seat].plate;
+  // over your plate; under the others' (theirs sit near the top of the screen)
+  const node = el("div", "speech react" + (/^\p{Extended_Pictographic}/u.test(r) ? " emoji" : "") + (seat ? " below" : ""), r);
+  const b = billboard(g.x, seat ? g.y + 12 : g.y - 70 * PLATE_K, 130, liftLike(seat, node));
+  b.animate([{ opacity: 0, transform: b.style.transform + " scale(.6)" }, { opacity: 1, transform: b.style.transform + " scale(1.08)", offset: 0.08 },
+             { opacity: 1, transform: b.style.transform, offset: 0.16 }, { opacity: 1, transform: b.style.transform, offset: 0.85 }, { opacity: 0, transform: b.style.transform }],
+            { duration: 2600 }).finished.then(() => b.remove());
+}
+function onNotice(m) {
+  if (m.kind === "peek" && m.seat !== 0) setPeek(m.seat, m.i, m.of);
+  else if (m.kind === "react" && m.seat !== 0) showReact(m.seat, m.r);
+  else if (m.kind === "skin") applySkin(m.skin);
+}
+$("#skinBtn").onclick = (e) => { e.stopPropagation(); $("#menu.skins") ? closeMenu() : openSkins(); };
+$("#reactBtn").onclick = (e) => { e.stopPropagation(); $("#menu.reacts") ? closeMenu() : openReacts(); };
+
 export async function startTable(be, opts = {}) {
   backend = be; OPTS = opts;
+  be.onNotice = onNotice;
+  applySkin(be.shared ? skin : savedSkin());
   $("#newgame").textContent = opts.newLabel || "New game";
   $("#newgame").classList.toggle("hidden", opts.newGame === false);
   $("#table-ui").classList.remove("hidden");
@@ -1547,4 +1772,4 @@ function drawDirection() {
   svg.innerHTML = `<title>Play goes counterclockwise</title>${out}`;
 }
 window.gsDebug = () => ({ S, cards: [...cards.keys()], hovering: hovering && { id: hovering.id, options: hovering.options },
-  tableSlots, blindTarget, setStacks: (pairs) => { STK = new Map(pairs); } });
+  tableSlots, blindTarget, setStacks: (pairs) => { STK = new Map(pairs); }, fromFan, cardEl, setPeek, relabel: () => renderLabels() });

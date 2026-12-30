@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Go-Stop</title>
 <meta name="gs-backend" content="local">
-<link rel="stylesheet" href="table.css?v=f483349885">
-<link rel="manifest" href="manifest.json?v=f483349885">
+<link rel="stylesheet" href="table.css?v=f78982dc14">
+<link rel="manifest" href="manifest.json?v=f78982dc14">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="icon" href="icons/icon-192.png">
 <meta name="theme-color" content="#0e1a14">
@@ -20,7 +20,7 @@
 <div id="camera">
   <div id="scene">
     <div id="world">
-      <div id="felt"></div>
+      <div id="felt"><div id="cloth"></div><div id="drape"></div></div>
       <div id="labels"></div>
     </div>
   </div>
@@ -30,11 +30,13 @@
   <span class="title">고스톱</span>
   <span id="info"></span>
   <span class="spacer"></span>
+  <button id="reactBtn" class="ghost icon" title="React">😊</button>
+  <button id="skinBtn" class="ghost icon hidden" title="The dealer picks the table">🎨</button>
   <button id="logBtn" class="ghost">Log</button>
   <button id="newgame" class="ghost">New game</button>
   <button id="homeBtn" class="ghost hidden">Menu</button>
-  <button id="fsBtn" class="ghost hidden" title="Full screen"></button>
-  <button id="settingsBtn" class="ghost" title="Settings">⚙</button>
+  <button id="fsBtn" class="ghost icon hidden" title="Full screen"></button>
+  <button id="settingsBtn" class="ghost icon" title="Settings">⚙</button>
 </div>
 
 <div id="banner"></div>
@@ -133,7 +135,7 @@
   </div>
 </div>
 
-<script src="vendor/peerjs.min.js?v=f483349885"></script>
-<script type="module" src="app.js?v=f483349885"></script>
+<script src="vendor/peerjs.min.js?v=f78982dc14"></script>
+<script type="module" src="app.js?v=f78982dc14"></script>
 </body>
 </html>
