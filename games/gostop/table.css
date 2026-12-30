@@ -70,7 +70,7 @@ button.best { box-shadow: 0 0 0 3px var(--gold); }
 .plate { background: rgba(10,16,13,.86); border-radius: 12px; padding: 6px 12px; min-width: 190px; border: 2px solid rgba(255,255,255,.15);
   transition: border-color .3s, opacity .3s; }
 /* drawn larger than its layout box: the fit (table.js PLATE_K) makes room */
-.billboard > .plate { transform: translate(-50%, -100%) scale(1.3); transform-origin: 50% 100%; }
+.billboard > .plate { transform: translate(-50%, -100%) scale(1.95); transform-origin: 50% 100%; }
 .plate.turn { border-color: var(--accent); box-shadow: 0 0 24px rgba(255,159,67,.5); }
 .plate.folded { opacity: .45; }
 .plate .top { display: flex; gap: 6px; align-items: center; }

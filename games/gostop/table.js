@@ -68,14 +68,15 @@ const LOOKS = {
             zones: { 2: [["side", 1400, 430], ["side", 200, 430]], 3: [["side", 1400, 480], ["top", 800], ["side", 200, 480]],
                      4: [["side", 1410, 510], ["top", 1060], ["top", 540], ["side", 190, 510]],
                      5: [["side", 1450, 610], ["side", 1400, 180], ["top", 800], ["side", 200, 180], ["side", 150, 610]] } },
-    deep: { opp: 3.3, uniform: 1.45, packMine: { l: 15, r: 985, y: 1190, maxCards: 2.05, plate: { x: 130, y: 1352 } }, ringK: 0.82, top: { pilesY: 140, step: 60 }, side: { col: [-170, 20, 210, 395], plateDy: -300, plateDx: 15, w: 80 },
+    deep: { opp: 3.3, uniform: 1.45, packMine: { l: 15, r: 985, y: 1190, maxCards: 2.05, plate: { x: 500, y: 1760 } }, ringK: 0.82, top: { pilesY: 140, step: 60 }, side: { col: [-170, 20, 210, 395], plateDy: -300, plateDx: 15, w: 80,
+                    rot: { cols: 1, margin: 20, top: -268, bot: 492, gap: 32, cgap: 0, maxCards: 2.3, junkRows: 3, plateY: 70, plateDx: 15 } },
             zones: { 2: [["side", 905, 520], ["side", 95, 520]], 3: [["side", 895, 562], ["top", 500], ["side", 105, 562]],
                      4: [["side", 895, 600], ["top", 725], ["top", 275], ["side", 105, 600]],
                      5: [["side", 905, 780], ["side", 905, 290], ["top", 500], ["side", 95, 290], ["side", 95, 780]] },
-            mine: { plate: { x: 135, y: 1345 }, piles: [{ x: 125, y: 1220 }, { x: 375, y: 1220 }, { x: 625, y: 1220 }, { x: 875, y: 1220 }] } },
+            mine: { plate: { x: 118, y: 1402 }, piles: [{ x: 125, y: 1220 }, { x: 375, y: 1220 }, { x: 625, y: 1220 }, { x: 875, y: 1220 }] } },
     // phones held sideways: on top of "wide". Your hand runs off the bottom (a lifted card
     // rises into full view), so the rest can be drawn bigger.
-    short: { opp: 3.3, uniform: 1.85, packSides: true, packMine: { l: 222, r: 1580, y: 875, maxCards: 2.1, plate: { x: 108, y: 900 } }, ringK: 0.8, handCrop: 0.5, fitTop: 2, fitPad: 27, feltX: 190,
+    short: { opp: 3.3, uniform: 1.85, packSides: true, packMine: { l: 268, r: 1580, y: 875, maxCards: 2.1, plate: { x: 72, y: 900 } }, ringK: 0.8, handCrop: 0.5, fitTop: 2, fitPad: 27, feltX: 190,
              top: { plateY: 15, pilesY: 120, step: 82 },
              side: { dx: 70, dy: [-95, 120], plateDy: -215,
                      rot: { margin: 24, top: -300, bot: 195, gap: 24, cgap: 16, maxCards: 3.2, junkRows: 3, plateDy: -350, plateDx: 110 } },
@@ -190,13 +191,13 @@ function seats(n, full = false) {
     } else {
       const g = G.side;
       const k = U ? U / g.s : o;
+      if (g.rot && n <= 5) { out.push(turnedSide(out.length, zx, zy, g, k, full)); continue; }
       if (g.col) {                                  // the four piles in one column (phones held upright)
         const inward = zx < CX ? 1 : -1;
         out.push({ plate: { x: zx + inward * (g.plateDx || 0), y: zy + g.plateDy },
                    piles: PILES.map((_, i) => ({ x: zx, y: zy + g.col[i], w: g.w * k, s: g.s * k })) });
         continue;
       }
-      if (g.rot && n <= 5) { out.push(turnedSide(out.length, zx, zy, g, k, full)); continue; }
       if (G.packSides) { out.push(packedSide(out.length, zx, zy, g, k, full)); continue; }
       out.push({ plate: { x: zx, y: zy + g.plateDy },
                  piles: PILES.map((_, i) => ({ x: zx + (i % 2 ? g.dx : -g.dx) * o, y: zy + g.dy[i < 2 ? 0 : 1], w: g.w * o, s: g.s * o })) });
@@ -259,28 +260,35 @@ function turnedSide(seat, zx, zy, g, o, full) {
   };
   const jr = p ? junkRows(p.piles.junk.cards).at : [];
   const rows = full ? R.junkRows : Math.max(1, ...jr.map(([r]) => r + 1));
-  const top = zy + R.top, bot = zy + R.bot, avail = bot - top - R.gap;
+  // one column of all four (phones held upright) or two of two
+  const one = R.cols === 1, cols = one ? [[0, 1, 2, 3]] : [[0, 1], [2, 3]];
+  const top = zy + R.top, bot = zy + R.bot;
   const rz = left ? 90 : -90, piles = [];
   // the outer edge: far enough out that the widest columns stop short of the table cards
-  const fullW = ch + R.cgap + ch * (1 + 0.3 * (R.junkRows - 1)), reach = RING.rx + CW * TS * 0.6 + R.margin + fullW;
+  const junkW = ch * (1 + 0.3 * (R.junkRows - 1));
+  const fullW = one ? junkW : ch + R.cgap + junkW, reach = RING.rx + CW * TS * 0.6 + R.margin + fullW;
   let x = left ? CX - reach : CX + reach;
-  for (const col of [[0, 1], [2, 3]]) {
+  for (const col of cols) {
     const w = col.includes(3) ? ch * (1 + 0.3 * (rows - 1)) : ch;
     let L = col.map(i => fan(PILES[i]));
-    if (L[0] + L[1] > avail) { const f = (avail - 2 * cw) / (L[0] + L[1] - 2 * cw); L = L.map(l => l && cw + (l - cw) * f); }
+    // squeeze the column's piles to its height (each keeps at least one card's length)
+    const used = L.filter(l => l), avail = bot - top - R.gap * Math.max(0, used.length - 1);
+    const sum = used.reduce((a, l) => a + l, 0);
+    if (sum > avail) { const f = Math.max(0, avail - used.length * cw) / (sum - used.length * cw); L = L.map(l => l && cw + (l - cw) * f); }
     const inner = left ? x + w : x - w, cx = left ? inner - ch / 2 : inner + ch / 2;
     let y = left ? top : bot;
     col.forEach((i, j) => {
       const len = L[j] || cw, y0 = left ? y : y - len, y1 = y0 + len;      // (an empty one's spot, for its first card)
       piles[i] = { x: cx, y: (y0 + y1) / 2, w: len, s, rz,
                    box: { l: Math.min(x, inner), r: Math.max(x, inner), t: y0, b: y1 },
-                   // its label at the column's ends: above the upper pile, below the lower one
-                   label: (j === 0) === left ? { y: y0 - 2, above: true } : { y: y1 + 2, above: false } };
+                   // its label: in one column, above each pile; in two, at the column's ends
+                   label: one || (j === 0) === left ? { y: y0 - 2, above: true } : { y: y1 + 2, above: false } };
       if (L[j]) y += (left ? 1 : -1) * (len + R.gap);
     });
     x = left ? inner + R.cgap : inner - R.cgap;
   }
-  return { plate: { x: zx + (left ? 1 : -1) * (R.plateDx || 0), y: zy + R.plateDy, side: true }, piles };
+  // plateY: at a fixed height (in a row with the top player's), else above the column
+  return { plate: { x: zx + (left ? 1 : -1) * (R.plateDx || 0), y: R.plateY ?? zy + R.plateDy, side: true }, piles };
 }
 const pileBox = (pl) => pl.box || { l: pl.x - pl.w / 2, r: pl.x + pl.w / 2, t: pl.y - CH * pl.s / 2, b: pl.y + CH * pl.s / 2 };
 // Your piles at the opponents' size: two packed in from each side of the screen, beside
@@ -1240,7 +1248,7 @@ async function nextHand() {
 }
 
 // ------------------------------------------------------------------ settings and new games
-const PLATE_K = 1.3;                     // the name plates' scale (table.css .billboard > .plate)
+const PLATE_K = 1.95;                    // the name plates' scale (table.css .billboard > .plate)
 function fit() {
   // Scale the tilted table to the window, measured on screen: the hand stands up at the
   // front and perspective widens the near edge, so the flat size isn't what shows. Only
