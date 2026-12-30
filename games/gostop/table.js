@@ -1,8 +1,8 @@
 // The table: cards in a tilted 3D scene, moved by the engine's events. The game itself is
 // behind a backend: the Python server (gostop/table.py), or the engine in this browser or
 // the host's (online.js). startTable() opens the table on one.
-import { sfx, unlock, sound, setSound } from "./audio.js";
-import { confetti, sparks, shake, motion, setReduced } from "./fx.js";
+import { sfx, unlock, sound, setSound } from "./audio.js?v=95cf2789f9";
+import { confetti, sparks, shake, motion, setReduced } from "./fx.js?v=95cf2789f9";
 
 // ------------------------------------------------------------------ geometry (world units)
 // Two tables: a wide one, and a deep one for phones held upright.

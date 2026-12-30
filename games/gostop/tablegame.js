@@ -2,12 +2,12 @@
 // gostop/table.py (with Game from gostop/server.py), so the page can run with no server.
 // Views can be made for any seat; rotateView then renumbers the seats so the viewer is 0.
 
-import { hardAgent } from "./nnagent.js";
+import { hardAgent } from "./nnagent.js?v=95cf2789f9";
 import {
   A, ANIMAL, BIRDS, BLUE, BRIGHT, CHOOSE_FLIP, CHOOSE_PLAY, DONE, DOUBLE, FOLD_PHASE, GOSTOP, JUNK, KIND,
   MONTH, NAME, PLAIN, PLAY_PHASE, RAIN_BRIGHT, RED, RIBBON, RIBBON_SET, Rng, SAKE_CUP, SHORT, Session,
   bestScore, breakdown, cardValue, describe, explained, goPointsAndMultiplier, greedyAgent, junkCount, randomAgent,
-} from "./engine.js";
+} from "./engine.js?v=95cf2789f9";
 
 // the picture for each card (server.py card_image: some exist only as PNG)
 const IMG = ["Hwatu_January_Hikari.svg", "Hwatu_January_Tanzaku.svg", "Hwatu_January_Kasu_1.svg", "Hwatu_January_Kasu_2.svg", "Hwatu_February_Tane.svg", "Hwatu_February_Tanzaku.svg", "Hwatu_February_Kasu_1.svg", "Hwatu_February_Kasu_2.svg", "Hwatu_March_Hikari.svg", "Hwatu_March_Tanzaku.svg", "Hwatu_March_Kasu_1.svg", "Hwatu_March_Kasu_2.svg", "Hwatu_April_Tane.svg", "Hwatu_April_Tanzaku.svg", "Hwatu_April_Kasu_1.svg", "Hwatu_April_Kasu_2.svg", "Hwatu_May_Tane.svg", "Hwatu_May_Tanzaku.svg", "Hwatu_May_Kasu_1.svg", "Hwatu_May_Kasu_2.svg", "Hwatu_June_Tane.svg", "Hwatu_June_Tanzaku.svg", "Hwatu_June_Kasu_1.svg", "Hwatu_June_Kasu_2.svg", "Hwatu_July_Tane.svg", "Hwatu_July_Tanzaku.png", "Hwatu_July_Kasu_1.svg", "Hwatu_July_Kasu_2.svg", "Hwatu_August_Hikari.png", "Hwatu_August_Tane.png", "Hwatu_August_Kasu_1.svg", "Hwatu_August_Kasu_2.svg", "Hwatu_September_Tane.svg", "Hwatu_September_Tanzaku.png", "Hwatu_September_Kasu_1.svg", "Hwatu_September_Kasu_2.svg", "Hwatu_October_Tane.svg", "Hwatu_October_Tanzaku.png", "Hwatu_October_Kasu_1.svg", "Hwatu_October_Kasu_2.svg", "Hwatu_November_Hikari.png", "Hwatu_November_Kasu_2.svg", "Hwatu_November_Kasu_1.svg", "Hwatu_November_Kasu_3.svg", "Hwatu_December_Hikari.png", "Hwatu_December_Tane.svg", "Hwatu_December_Tanzaku.svg", "Hwatu_December_Kasu.svg"];

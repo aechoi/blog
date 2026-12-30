@@ -1,9 +1,9 @@
 // The first screen, the lobby, and which backend the table plays on.
 //   served by python -m gostop.table : straight to the table, on the Python server
 //   anywhere else (a static site)    : home screen -> solo, host or join
-import { startTable, stopTable, ServerBackend } from "./table.js";
-import { SoloBackend, Host, Guest, CPU_KINDS, cleanCode, token } from "./online.js";
-import { unlock } from "./audio.js";
+import { startTable, stopTable, ServerBackend } from "./table.js?v=95cf2789f9";
+import { SoloBackend, Host, Guest, CPU_KINDS, cleanCode, token } from "./online.js?v=95cf2789f9";
+import { unlock } from "./audio.js?v=95cf2789f9";
 
 const $ = (s) => document.querySelector(s);
 const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html !== undefined) e.innerHTML = html; return e; };

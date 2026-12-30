@@ -4,7 +4,7 @@
 import {
   N_CARDS, MONTH, KIND, BRIGHT, ANIMAL, RIBBON, SAKE_CUP, bestScore, junkCount, saleValue,
   FOLD_PHASE, PLAY_PHASE, CHOOSE_PLAY, CHOOSE_FLIP, GOSTOP,
-} from "./engine.js";
+} from "./engine.js?v=95cf2789f9";
 
 // ------------------------------------------------------------------ the observation
 const P_HAND = 0, P_TABLE = 1, P_UNSEEN = 2, P_KNOWN_PILE = 3, P_CAP_ME = 4, P_CAP_O1 = 5, P_CAP_O2 = 6,
@@ -161,7 +161,7 @@ export class QNet {
 let net = null, loading = null;
 export const hardReady = () => !!net;
 // fetch the weights once (about 5 MB); every Hard player shares them
-export function loadHard(url = new URL("./models/hard.bin", import.meta.url)) {
+export function loadHard(url = new URL("./models/hard.bin?v=95cf2789f9", import.meta.url)) {
   if (!loading) loading = fetch(url).then(r => { if (!r.ok) throw new Error(`${r.status}`); return r.arrayBuffer(); })
     .then(b => { net = new QNet(b); return net; })
     .catch(e => { loading = null; console.warn("couldn't load the Hard player:", e); return null; });
