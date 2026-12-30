@@ -1,8 +1,8 @@
 // The table: cards in a tilted 3D scene, moved by the engine's events. The game itself is
 // behind a backend: the Python server (gostop/table.py), or the engine in this browser or
 // the host's (online.js). startTable() opens the table on one.
-import { sfx, unlock, sound, setSound } from "./audio.js?v=95cf2789f9";
-import { confetti, sparks, shake, motion, setReduced } from "./fx.js?v=95cf2789f9";
+import { sfx, unlock, sound, setSound } from "./audio.js?v=f483349885";
+import { confetti, sparks, shake, motion, setReduced } from "./fx.js?v=f483349885";
 
 // ------------------------------------------------------------------ geometry (world units)
 // Two tables: a wide one, and a deep one for phones held upright.
@@ -138,15 +138,36 @@ const CARD = {};              // card id -> card json
 const T = (p) => `translate3d(${p.x - CW / 2}px, ${p.y - CH / 2}px, ${p.z || 0}px) rotateX(${p.rx || 0}deg) ` +
   `rotateZ(${p.rz || 0}deg) rotateY(${p.ry || 0}deg) scale(${p.s || 1})`;
 
+// A card off the felt casts a shadow on it, from a light straight above: under the card,
+// softer and fainter the higher it is. Not your hand's cards, which stand up in front.
+const shadowLayer = el("div", "", ""); shadowLayer.id = "shadows";
+world.insertBefore(shadowLayer, world.querySelector("#felt").nextSibling);
+const shadowT = (p) => { const z = p.z || 0;
+  return `translate3d(${p.x - CW / 2 + z * 0.03}px, ${p.y - CH / 2 + z * 0.05}px, 14px) rotateZ(${p.rz || 0}deg) scale(${(p.s || 1) * (1 + z / 1400)})`; };
+// (drawn just over the table's cards, which lie up to ~12 high, so it falls on them too)
+const shadowOp = (p) => p.rx ? 0 : Math.max(0, Math.min(0.36, ((p.z || 0) - 24) / 160));
+function shadowOf(e, make) {
+  if (!e._sh && make) { e._sh = el("div", "shadow3d"); shadowLayer.append(e._sh); }
+  return e._sh;
+}
+const dropCard = (e) => { if (e._sh) e._sh.remove(); e.remove(); };
 function setPose(e, p, instant = false) {
-  if (instant) { e.style.transition = "none"; e.style.transform = T(p); e.offsetWidth; e.style.transition = ""; }
-  else e.style.transform = T(p);
+  const op = shadowOp(p), sh = shadowOf(e, op > 0);
+  if (instant) {
+    e.style.transition = "none"; e.style.transform = T(p);
+    if (sh) { sh.style.transition = "none"; sh.style.transform = shadowT(p); sh.style.opacity = op; }
+    e.offsetWidth; e.style.transition = ""; if (sh) sh.style.transition = "";
+  } else { e.style.transform = T(p); if (sh) { sh.style.transform = shadowT(p); sh.style.opacity = op; } }
   e._pose = { ...p };
 }
 async function animate(e, poses, ms, easing = "cubic-bezier(.2,.8,.25,1)") {
   const frames = poses.map(p => ({ transform: T(p), offset: p.offset }));
   e.style.transition = "none";
   const a = e.animate(frames, { duration: ms / speed, easing, fill: "forwards" });
+  const sh = shadowOf(e, poses.some(p => shadowOp(p) > 0));
+  const sa = sh && sh.animate(poses.map(p => ({ transform: shadowT(p), opacity: shadowOp(p), offset: p.offset })),
+    { duration: ms / speed, easing, fill: "forwards" });
+  if (sa) a.finished.then(() => sa.cancel(), () => sa.cancel());
   await a.finished;
   setPose(e, poses[poses.length - 1], true);
   a.cancel();
@@ -564,8 +585,8 @@ function remember(st) {
 
 function layoutAll(dealing = false) {
   const keep = placedIds(S);
-  for (const [id, e] of cards) if (!keep.has(id)) { e.remove(); cards.delete(id); }
-  document.querySelectorAll(".card3d.facedown").forEach(e => e.remove());
+  for (const [id, e] of cards) if (!keep.has(id)) { dropCard(e); cards.delete(id); }
+  document.querySelectorAll(".card3d.facedown").forEach(dropCard);
   const deckPose = { x: CX, y: CY, z: deck._top || 10, ry: 180 };
   // the table
   STK = stacksOf(S);
@@ -628,8 +649,9 @@ function layoutHand(dealing = false) {
 // ------------------------------------------------------------------ the hover-and-tremble choice
 function hoverPose(ps) {
   const x = ps.reduce((a, p) => a + p.x, 0) / ps.length, y = ps.reduce((a, p) => a + p.y, 0) / ps.length;
-  const z = 110;
-  return { x: x + 24 * TS, y: y + z * Math.tan(tilt * Math.PI / 180) * 0.9, z, s: 1.05 * TS, rz: 4 };
+  // high over the cards it could take, its shadow on them, so they show beneath it
+  const z = 270, top = Math.min(...ps.map(p => p.y));       // over the farther one, clear of both
+  return { x, y: top - 12 * TS, z, s: 1.05 * TS, rz: 4 };
 }
 function hoverOver(id, options) {
   const ids = S.table.map(c => c.id).filter(x => x !== id);
@@ -728,7 +750,7 @@ async function runEvents(events, next) {
       case "stay": speech(seat, "Stay!"); sfx.tick(); await sleep(450); break;
       case "sale": speech(seat, `Sold +${ev.value}`, 1300); sfx.coins(); await sleep(700); break;
       case "reveal": {
-        document.querySelectorAll(".card3d.facedown").forEach(e => e.remove());
+        document.querySelectorAll(".card3d.facedown").forEach(dropCard);
         next.table.forEach(c => CARD[c.id] = c);
         table = ev.table.slice();
         const slots = tableSlots(table);
@@ -750,7 +772,7 @@ async function runEvents(events, next) {
         sfx.go();
         await sleep(500);
         await banner("흔들기!", `${who(seat, "shows", "show")} three of month ${month(ev.cards[0])}: ×2`, 1400);
-        temp.forEach(e => e.remove());
+        temp.forEach(dropCard);
         break;
       }
       case "bomb": {
@@ -915,7 +937,7 @@ async function runEvents(events, next) {
         await sleep(700);
         sfx.boom(); confetti(innerWidth / 2, innerHeight / 2, 250, 1.3);
         await banner("총통!", `${who(seat, "was", "were")} dealt all four of a month`, 1800);
-        temp.forEach(e => e.remove());
+        temp.forEach(dropCard);
         break;
       }
       case "three_ppuk": sfx.boom(); await banner("삼뻑!", `${nameOf(seat)}: three ppuks`); break;
@@ -967,9 +989,10 @@ async function show(next) {
   if (next.room && next.room.ended) { stopLoop = true; OPTS.onEnded?.(); return; }
   if (next.fresh || !S) {
     stopHover();
-    for (const [, e] of cards) e.remove();
+    for (const [, e] of cards) dropCard(e);
     cards.clear();
-    document.querySelectorAll(".card3d:not(.probe)").forEach(e => e.remove());
+    document.querySelectorAll(".card3d:not(.probe)").forEach(dropCard);
+    shadowLayer.innerHTML = "";
     const nBefore = S && S.n;
     S = next; remember(S); LAST = [];
     if (S.n !== nBefore) fit();

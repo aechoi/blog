@@ -292,3 +292,8 @@ footer a { color: inherit; }
 .spin { width: 13px; height: 13px; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent;
   animation: spin .7s linear infinite; display: inline-block; }
 @keyframes spin { to { transform: rotate(360deg); } }
+/* a card's shadow on the felt while it's in the air (table.js shadowT) */
+#shadows { position: absolute; inset: 0; transform-style: preserve-3d; pointer-events: none; }
+.shadow3d { position: absolute; left: 0; top: 0; width: var(--cw); height: var(--ch); border-radius: 8px; opacity: 0;
+  background: rgba(0, 0, 0, .9); filter: blur(7px); pointer-events: none;
+  transition: transform var(--move) cubic-bezier(.2,.8,.25,1), opacity var(--move); }
