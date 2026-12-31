@@ -7,15 +7,15 @@
 //   RemoteBackend  a screen in another browser, through a PeerJS data connection
 //   Host / Guest   the room: a code, the lobby, connections and reconnections
 
-import { Rng } from "./engine.js?v=b7ded611ae";
-import { loadHard, bestAction } from "./nnagent.js?v=b7ded611ae";
-import { readSkin, savedSkin, DEFAULT_SKIN } from "./skins.js?v=b7ded611ae";
-import { TableGame, makeAgent, rotateView, actionJson, friendlyText } from "./tablegame.js?v=b7ded611ae";
+import { Rng } from "./engine.js?v=325859181b";
+import { loadHard, bestAction } from "./nnagent.js?v=325859181b";
+import { readSkin, savedSkin, DEFAULT_SKIN } from "./skins.js?v=325859181b";
+import { TableGame, makeAgent, rotateView, actionJson, friendlyText } from "./tablegame.js?v=325859181b";
 
 export const CPU_KINDS = [
-  { name: "Easy", kind: "random", about: "plays anything, like a beginner" },
-  { name: "Medium", kind: "greedy", about: "takes the best-looking card" },
-  { name: "Hard", kind: "hard", about: "a network trained on millions of hands" },
+  { name: "Easy", kind: "random" },
+  { name: "Medium", kind: "greedy" },
+  { name: "Hard", kind: "hard" },
 ];
 export const DEFAULT_CPU = "Medium";
 // what players can send each other mid-game (shown by their name)
@@ -115,7 +115,7 @@ export class GameCore {
       if (this.ended || s !== g.state || s.done || g.isPerson(s.current) || this.paused() !== null) return;
       g.step();
       this.changed();
-    }, CPU_DELAY);
+    }, this.cpuDelay ?? CPU_DELAY);
   }
 
   view(seat, hand, since) {
@@ -165,7 +165,7 @@ export class GameCore {
       return { ok: true, skin: this.skin };
     }
     if (path === "/api/cpus")
-      return { levels: CPU_KINDS.map(k => ({ name: k.name, about: k.about })), cpus: this.cpus(), can_set: seat === this.controller };
+      return { levels: CPU_KINDS.map(k => ({ name: k.name })), cpus: this.cpus(), can_set: seat === this.controller };
     if (path === "/api/setcpu") {
       if (seat !== this.controller) throw new Error("only the host can change the computer players");
       this.setCpu(+body.seat, body.level);
@@ -258,7 +258,7 @@ export class SoloBackend {
   }
   async call(path, body) {
     if (path === "/api/roster")
-      return { players: CPU_KINDS.map(k => ({ name: k.name, kind: k.kind, about: k.about })), default: DEFAULT_CPU,
+      return { players: CPU_KINDS.map(k => ({ name: k.name, kind: k.kind })), default: DEFAULT_CPU,
                seats: this.core.cpus().map(c => c.level) };
     if (path === "/api/new") {
       const cpus = body.cpus || [];

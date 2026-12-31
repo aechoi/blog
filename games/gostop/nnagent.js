@@ -1,10 +1,10 @@
-// The "Hard" computer player: the trained Q-network (models/golden_12.pt), run in the
+// The "Hard" computer player: the trained Q-network (models/golden_16.pt), run in the
 // browser. encode() is a line-for-line port of gostop/encode.py (tests/test_js_nn.py checks
 // it against the Python one); the weights come from scripts/export_model.py.
 import {
   N_CARDS, MONTH, KIND, BRIGHT, ANIMAL, RIBBON, SAKE_CUP, bestScore, junkCount, saleValue,
   FOLD_PHASE, PLAY_PHASE, CHOOSE_PLAY, CHOOSE_FLIP, GOSTOP, SHODANG, A, shodangChoice,
-} from "./engine.js?v=b7ded611ae";
+} from "./engine.js?v=325859181b";
 
 // ------------------------------------------------------------------ the observation
 const P_HAND = 0, P_TABLE = 1, P_UNSEEN = 2, P_KNOWN_PILE = 3, P_CAP_ME = 4, P_CAP_O1 = 5, P_CAP_O2 = 6,
@@ -123,49 +123,87 @@ export function encode(s, seat) {
 }
 
 // ------------------------------------------------------------------ the network
+// y = layer(x) for one exported layer: a linear layer (8-bit weights, one scale per group),
+// or a LayerNorm followed by ReLU
+function runLayer(L, x) {
+  if (L.type === "linear") {
+    const y = new Float64Array(L.out), ip = L.in_padded, g = L.group, ng = ip / g, n = Math.min(x.length, ip);
+    for (let o = 0; o < L.out; o++) {
+      const row = o * ip, srow = o * ng;
+      let acc = 0;
+      for (let gi = 0; gi < ng; gi++) {
+        const j0 = gi * g, j1 = Math.min(j0 + g, n), w0 = row;
+        let part = 0;
+        for (let j = j0; j < j1; j++) part += L.W[w0 + j] * x[j];
+        acc += part * L.S[srow + gi];
+      }
+      y[o] = acc + L.B[o];
+    }
+    return y;
+  }
+  const n = L.n, y = new Float64Array(n);
+  let mean = 0; for (let i = 0; i < n; i++) mean += x[i]; mean /= n;
+  let vr = 0; for (let i = 0; i < n; i++) { const d = x[i] - mean; vr += d * d; } vr /= n;
+  const inv = 1 / Math.sqrt(vr + L.eps);
+  for (let i = 0; i < n; i++) { const t = (x[i] - mean) * inv * L.W[i] + L.B[i]; y[i] = t > 0 ? t : 0; }
+  return y;
+}
+const runAll = (layers, x) => { for (const L of layers) x = runLayer(L, x); return x; };
+const addTo = (x, y) => { for (let i = 0; i < x.length; i++) x[i] += y[i]; return x; };
+
 export class QNet {
-  // buf: the bytes of a file from scripts/export_model.py
+  // buf: the bytes of a file from scripts/export_model.py: a plain network, or a
+  // month-shaped one (nn.SharedNet, "arch": "shared")
   constructor(buf) {
     const dv = new DataView(buf);
     if (String.fromCharCode(...new Uint8Array(buf, 0, 4)) !== "GSNN") throw new Error("not a GSNN file");
     const hlen = dv.getUint32(4, true);
     this.header = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 8, hlen)));
     const base = 8 + hlen;
-    this.layers = this.header.layers.map(L => L.type === "linear" ? {
+    const load = L => L.type === "linear" ? {
       ...L, W: new Int8Array(buf, base + L.w, L.out * L.in_padded),
       S: new Float32Array(buf, base + L.s, L.out * L.in_padded / L.group), B: new Float32Array(buf, base + L.b, L.out),
-    } : { ...L, W: new Float32Array(buf, base + L.w, L.n), B: new Float32Array(buf, base + L.b, L.n) });
+    } : { ...L, W: new Float32Array(buf, base + L.w, L.n), B: new Float32Array(buf, base + L.b, L.n) };
+    this.shared = this.header.arch === "shared";
+    if (this.shared) {
+      this.parts = {};
+      for (const [k, v] of Object.entries(this.header.parts)) this.parts[k] = v.map(load);
+    } else this.layers = this.header.layers.map(load);
     this.obsDim = this.header.obs_dim;
     this.actions = this.header.actions;    // A.OLD_N for networks trained before shodang
   }
   forward(obs) {
-    let x = new Float64Array(this.layers[0].in_padded);
-    for (let i = 0; i < this.obsDim; i++) x[i] = obs[i];
-    for (const L of this.layers) {
-      if (L.type === "linear") {
-        const y = new Float64Array(L.out), ip = L.in_padded, g = L.group, ng = ip / g;
-        if (x.length < ip) { const z = new Float64Array(ip); z.set(x); x = z; }
-        for (let o = 0; o < L.out; o++) {
-          const row = o * ip, srow = o * ng;
-          let acc = 0;
-          for (let gi = 0; gi < ng; gi++) {
-            let part = 0;
-            const j0 = gi * g, w0 = row + j0;
-            for (let j = 0; j < g; j++) part += L.W[w0 + j] * x[j0 + j];
-            acc += part * L.S[srow + gi];
-          }
-          y[o] = acc + L.B[o];
-        }
-        x = y;
-      } else {                      // LayerNorm, then ReLU
-        const n = L.n;
-        let mean = 0; for (let i = 0; i < n; i++) mean += x[i]; mean /= n;
-        let vr = 0; for (let i = 0; i < n; i++) { const d = x[i] - mean; vr += d * d; } vr /= n;
-        const inv = 1 / Math.sqrt(vr + L.eps);
-        for (let i = 0; i < n; i++) { const t = (x[i] - mean) * inv * L.W[i] + L.B[i]; x[i] = t > 0 ? t : 0; }
-      }
+    const x = Float64Array.from(obs.subarray(0, this.obsDim));
+    return this.shared ? this.sharedForward(x) : runAll(this.layers, x);
+  }
+  // nn.SharedNet.forward (docs/shared-net-in-the-browser.md): each month's cards are read and
+  // scored by the same layers; the wide layers in between see all twelve months
+  sharedForward(x) {
+    const P = this.parts, a = N_PLANES * N_CARDS, b = a + N_SCALARS, c = b + 5 * N_CARDS;
+    const other = new Float64Array(b - a + x.length - (c + 24));
+    other.set(x.subarray(a, b)); other.set(x.subarray(c + 24), b - a);
+    const o = runAll(P.other, other);
+    const h = [];
+    for (let m = 0; m < 12; m++) {
+      const f = new Float64Array(4 * (N_PLANES + 5) + 2);
+      let k = 0;
+      for (let p = 0; p < N_PLANES; p++) for (let j = 0; j < 4; j++) f[k++] = x[p * N_CARDS + 4 * m + j];
+      for (let p = 0; p < 5; p++) for (let j = 0; j < 4; j++) f[k++] = x[b + p * N_CARDS + 4 * m + j];
+      f[k++] = x[c + m]; f[k++] = x[c + 12 + m];
+      const hm = addTo(runLayer(P.read[m], f), o);
+      h.push(addTo(hm, runAll(P.reader, hm)));
     }
-    return x;
+    const u = o.length, all = new Float64Array(13 * u);
+    h.forEach((hm, m) => all.set(hm, m * u)); all.set(o, 12 * u);
+    const g = runAll(P.body, all), ctx = runAll(P.context, g), q = runAll(P.head, g);
+    for (let m = 0; m < 12; m++) {
+      const t = runLayer(P.month_out[m], runAll(P.scorer, addTo(runAll(P.from_month, h[m]), ctx)));
+      for (let j = 0; j < 4; j++) {
+        q[m * 4 + j] += t[j]; q[48 + m * 4 + j] += t[4 + j]; q[109 + m * 4 + j] += t[9 + j];
+      }
+      q[96 + m] += t[8];
+    }
+    return q;
   }
 }
 
@@ -173,7 +211,7 @@ export class QNet {
 let net = null, loading = null;
 export const hardReady = () => !!net;
 // fetch the weights once (about 5 MB); every Hard player shares them
-export function loadHard(url = new URL("./models/hard.bin?v=b7ded611ae", import.meta.url)) {
+export function loadHard(url = new URL("./models/hard.bin?v=325859181b", import.meta.url)) {
   if (!loading) loading = fetch(url).then(r => { if (!r.ok) throw new Error(`${r.status}`); return r.arrayBuffer(); })
     .then(b => { net = new QNet(b); return net; })
     .catch(e => { loading = null; console.warn("couldn't load the Hard player:", e); return null; });

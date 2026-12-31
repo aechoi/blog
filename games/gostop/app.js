@@ -1,9 +1,9 @@
 // The first screen, the lobby, and which backend the table plays on.
 //   served by python -m gostop.table : straight to the table, on the Python server
 //   anywhere else (a static site)    : home screen -> solo, host or join
-import { startTable, stopTable, ServerBackend } from "./table.js?v=b7ded611ae";
-import { SoloBackend, Host, Guest, CPU_KINDS, cleanCode, token } from "./online.js?v=b7ded611ae";
-import { unlock } from "./audio.js?v=b7ded611ae";
+import { startTable, stopTable, ServerBackend } from "./table.js?v=325859181b";
+import { SoloBackend, Host, Guest, CPU_KINDS, cleanCode, token } from "./online.js?v=325859181b";
+import { unlock } from "./audio.js?v=325859181b";
 
 const $ = (s) => document.querySelector(s);
 const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html !== undefined) e.innerHTML = html; return e; };
@@ -138,7 +138,7 @@ function drawLobby(l, isHost) {
       if (!s.host) { const x = el("button", "ghost icon", "✕"); x.title = s.kind === "person" ? `Take ${s.name} off the table` : "Remove"; x.onclick = () => host.remove(i); li.append(x); }
       if (s.kind !== "person") {
         const sel = el("select", "kindpick");
-        for (const k of CPU_KINDS) { const o = el("option", "", `${k.name}: ${k.about}`); o.value = k.name; if (s.kind === k.kind) o.selected = true; sel.append(o); }
+        for (const k of CPU_KINDS) { const o = el("option", "", k.name); o.value = k.name; if (s.kind === k.kind) o.selected = true; sel.append(o); }
         sel.onchange = () => host.setCpu(i, sel.value);
         li.append(sel);
       }

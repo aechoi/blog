@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Go-Stop</title>
 <meta name="gs-backend" content="local">
-<link rel="stylesheet" href="table.css?v=b7ded611ae">
-<link rel="manifest" href="manifest.json?v=b7ded611ae">
+<link rel="stylesheet" href="table.css?v=325859181b">
+<link rel="manifest" href="manifest.json?v=325859181b">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="icon" href="icons/icon-192.png">
 <meta name="theme-color" content="#0e1a14">
@@ -32,6 +32,7 @@
   <span class="spacer"></span>
   <button id="reactBtn" class="ghost icon" title="React">😊</button>
   <button id="skinBtn" class="ghost icon hidden" title="The dealer picks the table">🎨</button>
+  <button id="refBtn" class="ghost icon" title="The cards, month by month"><img src="cards/Hwatu_January_Hikari.svg" alt="Cards"></button>
   <button id="logBtn" class="ghost">Log</button>
   <button id="newgame" class="ghost">New game</button>
   <button id="homeBtn" class="ghost hidden">Menu</button>
@@ -73,6 +74,7 @@
   </div>
 </div>
 
+<div id="refDialog" class="overlay hidden"><div class="dialog caps ref" id="refBody"></div></div>
 <div id="capDialog" class="overlay hidden"><div class="dialog caps" id="capBody"></div></div>
 <div id="resultDialog" class="overlay hidden"><div class="dialog" id="resultBody"></div></div>
 
@@ -135,7 +137,7 @@
   </div>
 </div>
 
-<script src="vendor/peerjs.min.js?v=b7ded611ae"></script>
-<script type="module" src="app.js?v=b7ded611ae"></script>
+<script src="vendor/peerjs.min.js?v=325859181b"></script>
+<script type="module" src="app.js?v=325859181b"></script>
 </body>
 </html>
