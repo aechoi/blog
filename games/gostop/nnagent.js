@@ -3,8 +3,8 @@
 // it against the Python one); the weights come from scripts/export_model.py.
 import {
   N_CARDS, MONTH, KIND, BRIGHT, ANIMAL, RIBBON, SAKE_CUP, bestScore, junkCount, saleValue,
-  FOLD_PHASE, PLAY_PHASE, CHOOSE_PLAY, CHOOSE_FLIP, GOSTOP,
-} from "./engine.js?v=f78982dc14";
+  FOLD_PHASE, PLAY_PHASE, CHOOSE_PLAY, CHOOSE_FLIP, GOSTOP, SHODANG, A, shodangChoice,
+} from "./engine.js?v=b7ded611ae";
 
 // ------------------------------------------------------------------ the observation
 const P_HAND = 0, P_TABLE = 1, P_UNSEEN = 2, P_KNOWN_PILE = 3, P_CAP_ME = 4, P_CAP_O1 = 5, P_CAP_O2 = 6,
@@ -15,7 +15,9 @@ const PER_PLAYER = 15;
 export const N_SCALARS = PHASES.length + 3 + 6 + 7 + 3 * PER_PLAYER + 4;
 const N_HISTORY = 5 * N_CARDS + 2 * 12 + 3 * 2;
 const N_TURNS = 21;
-export const OBS_DIM = N_PLANES * N_CARDS + N_SCALARS + N_HISTORY;
+// then the rules added later (encode.py N_EXTRA), which older networks don't read
+const N_EXTRA = 12;
+export const OBS_DIM = N_PLANES * N_CARDS + N_SCALARS + N_HISTORY + N_EXTRA;
 
 // (next opponent, the other opponent) in play order, or [null, null] before the fold
 function roles(s, seat) {
@@ -73,7 +75,8 @@ export function encode(s, seat) {
   }
 
   let k = N_PLANES * N_CARDS;
-  v[k + PHASES.indexOf(s.phase)] = 1; k += PHASES.length;
+  if (PHASES.includes(s.phase)) v[k + PHASES.indexOf(s.phase)] = 1;   // answering a shodang: in the extra part
+  k += PHASES.length;
   v[k + Math.max(s.n, 4) - 4] = 1; k += 3;
   v[k + vpos(s, seat)] = 1; k += 6;
 
@@ -107,6 +110,14 @@ export function encode(s, seat) {
     for (const x of [o1, o2]) { for (let m = 0; m < 12; m++) v[k + m] = s.passed_at[x][m] / N_TURNS; k += 12; }
     for (const x of [seat, o1, o2]) { v[k] = s.chose_stay.has(x) ? 1 : 0; v[k + 1] = vpos(s, x) / 5; k += 2; }
   } else k += 30;
+
+  if (o1 !== null) {
+    const who = [seat, o1, o2];
+    if (s.phase === SHODANG) { v[k] = 1; v[k + 1 + who.indexOf(s._proposer)] = 1; }
+    if (s.phase === GOSTOP) { v[k + 4] = s._pending_with / 10; v[k + 5] = s._bonus.length / 4; }
+    who.forEach((x, j) => { v[k + 6 + j] = s.free_go[x] ? 1 : 0; v[k + 9 + j] = s.shodangs[x] ? 1 : 0; });
+  }
+  k += N_EXTRA;
   if (k !== OBS_DIM) throw new Error("encode: wrong length");
   return v;
 }
@@ -125,6 +136,7 @@ export class QNet {
       S: new Float32Array(buf, base + L.s, L.out * L.in_padded / L.group), B: new Float32Array(buf, base + L.b, L.out),
     } : { ...L, W: new Float32Array(buf, base + L.w, L.n), B: new Float32Array(buf, base + L.b, L.n) });
     this.obsDim = this.header.obs_dim;
+    this.actions = this.header.actions;    // A.OLD_N for networks trained before shodang
   }
   forward(obs) {
     let x = new Float64Array(this.layers[0].in_padded);
@@ -161,16 +173,23 @@ export class QNet {
 let net = null, loading = null;
 export const hardReady = () => !!net;
 // fetch the weights once (about 5 MB); every Hard player shares them
-export function loadHard(url = new URL("./models/hard.bin?v=f78982dc14", import.meta.url)) {
+export function loadHard(url = new URL("./models/hard.bin?v=b7ded611ae", import.meta.url)) {
   if (!loading) loading = fetch(url).then(r => { if (!r.ok) throw new Error(`${r.status}`); return r.arrayBuffer(); })
     .then(b => { net = new QNet(b); return net; })
     .catch(e => { loading = null; console.warn("couldn't load the Hard player:", e); return null; });
   return loading;
 }
-// the action with the highest Q (ties: the lowest action id, as numpy's argmax)
+// the action with the highest Q (ties: the lowest action id, as numpy's argmax). A network
+// trained before shodang leaves those decisions to the rule of thumb (nn.py nn_agent).
 export function bestAction(model, s, seat) {
-  const legal = [...s.legalActions()].sort((a, b) => a - b);
+  let legal = [...s.legalActions()].sort((a, b) => a - b);
   if (legal.length === 1) return legal[0];
+  if (model.actions < A.N) {
+    const sh = shodangChoice(s, seat);
+    if (sh !== null) return sh;
+    legal = legal.filter(a => a < model.actions);
+    if (legal.length === 1) return legal[0];
+  }
   const q = model.forward(encode(s, seat));
   let best = legal[0];
   for (const a of legal) if (q[a] > q[best]) best = a;

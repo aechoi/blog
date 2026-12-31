@@ -7,10 +7,10 @@
 //   RemoteBackend  a screen in another browser, through a PeerJS data connection
 //   Host / Guest   the room: a code, the lobby, connections and reconnections
 
-import { Rng } from "./engine.js?v=f78982dc14";
-import { loadHard, bestAction } from "./nnagent.js?v=f78982dc14";
-import { readSkin, savedSkin, DEFAULT_SKIN } from "./skins.js?v=f78982dc14";
-import { TableGame, makeAgent, rotateView, actionJson, friendlyText } from "./tablegame.js?v=f78982dc14";
+import { Rng } from "./engine.js?v=b7ded611ae";
+import { loadHard, bestAction } from "./nnagent.js?v=b7ded611ae";
+import { readSkin, savedSkin, DEFAULT_SKIN } from "./skins.js?v=b7ded611ae";
+import { TableGame, makeAgent, rotateView, actionJson, friendlyText } from "./tablegame.js?v=b7ded611ae";
 
 export const CPU_KINDS = [
   { name: "Easy", kind: "random", about: "plays anything, like a beginner" },

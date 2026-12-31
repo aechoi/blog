@@ -1,9 +1,9 @@
 // The table: cards in a tilted 3D scene, moved by the engine's events. The game itself is
 // behind a backend: the Python server (gostop/table.py), or the engine in this browser or
 // the host's (online.js). startTable() opens the table on one.
-import { sfx, unlock, sound, setSound } from "./audio.js?v=f78982dc14";
-import { confetti, sparks, shake, motion, setReduced } from "./fx.js?v=f78982dc14";
-import { SKIN_PARTS, DEFAULT_SKIN, readSkin, savedSkin, saveSkin } from "./skins.js?v=f78982dc14";
+import { sfx, unlock, sound, setSound } from "./audio.js?v=b7ded611ae";
+import { confetti, sparks, shake, motion, setReduced } from "./fx.js?v=b7ded611ae";
+import { SKIN_PARTS, DEFAULT_SKIN, readSkin, savedSkin, saveSkin } from "./skins.js?v=b7ded611ae";
 
 // ------------------------------------------------------------------ geometry (world units)
 // Two tables: a wide one, and a deep one for phones held upright.
@@ -570,14 +570,17 @@ function renderLabels() {
     if (p.shakes) chips.push(`<span class="chip x2">shook ×${2 ** p.shakes}</span>`);
     if (p.bombs) chips.push(`<span class="chip x2">bomb ×${2 ** p.bombs}</span>`);
     if (p.ppuks) chips.push(`<span class="chip" title="three ppuks win the hand">뻑 ${p.ppuks}/3</span>`);
-    if (p.go_count && !S.result) chips.push(`<span class="chip" title="can declare again from this score">next at ${p.declare_at}</span>`);
+    if (p.go_count && !S.result) chips.push(p.free_go
+      ? `<span class="chip go" title="after an automatic Go: may Stop or Go again next turn without more points">may declare</span>`
+      : `<span class="chip" title="can declare again from this score">next at ${p.declare_at}</span>`);
+    if (p.shodang && !S.result) chips.push(`<span class="chip" title="proposed a shodang: both cards are shown">쇼당</span>`);
     if (p.pibak_danger && !S.result) chips.push(`<span class="chip warn" title="1 to 5 junk while someone scores junk: you'd pay double">피박 danger</span>`);
     if (p.status === "folded") chips.push(`<span class="chip">${p.forced ? (p.sale ? `sold +${p.sale * 3}` : "sat out") : "folded"}</span>`);
     // the others' hands: a fan of backs, the card they're lifting raised
     const backs = seat === 0 || !p.hand_size ? "" : `<span class="held">${Array.from({ length: p.hand_size }, (_, j) =>
       `<i style="--k:${(j - (p.hand_size - 1) / 2).toFixed(1)}"></i>`).join("")}</span>`;
     const rev = seat === 0 || !p.revealed.length ? "" :
-      `<div class="rev" title="shown when shaking">${p.revealed.map(c => `<img src="${c.img}" alt="">`).join("")}</div>`;
+      `<div class="rev" title="shown by a shake or a shodang">${p.revealed.map(c => `<img src="${c.img}" alt="">`).join("")}</div>`;
     const tot = p.total;
     const person = S.room && S.room.people.find(x => x.seat === seat);
     if (person && !person.connected) chips.push(`<span class="chip warn">${person.covered ? "CPU playing" : "offline"}</span>`);
@@ -788,6 +791,9 @@ function blindTarget(tableIds, played) {
   }
   return best ? { month: month(best[0]), head: slots.get(best[0]).head } : null;
 }
+// a move that takes junk from everyone, in the hand's last 3 turns: it takes none (RULES.md §3.5)
+const NO_PI = "No 피 collected in the last round";
+const noPi = (rest) => laterKinds(rest).some(x => x.kind === "no_bonus");
 function laterKinds(rest) {
   const out = [];
   for (const e of rest) { if (e.kind === "play" || e.kind === "flip_only" || e.kind === "bomb") break; out.push(e); }
@@ -860,7 +866,7 @@ async function runEvents(events, next) {
         const slots = tableSlots(table);
         await Promise.all(ev.cards.map((id, k) => (async () => { await sleep(k * 60); await slamDown(cards.get(id), slots.get(id), { big: true }); })()));
         sfx.boom(); shake(camera, 16); const [sx, sy] = screenOf(cards.get(ev.cards[0])); confetti(sx, sy, 160);
-        await banner("폭탄!", `${who(seat, "bombs", "bomb")}`);
+        await banner("폭탄!", `${who(seat, "bombs", "bomb")}` + (noPi(rest) ? `. ${NO_PI}` : ""));
         break;
       }
       case "play": {
@@ -929,14 +935,14 @@ async function runEvents(events, next) {
         const [sx, sy] = screenOf(e);
         if (hit && !isPpuk) {
           sfx.boom(); confetti(sx, sy, 170, 1.1); shake(camera, 15, 450);
-          if (special) await banner(special.kind === "jjok" ? "쪽!" : "따닥!", special.kind === "jjok" ? "Kiss!" : "Ttadak!");
+          if (special) await banner(special.kind === "jjok" ? "쪽!" : "따닥!", (special.kind === "jjok" ? "Kiss!" : "Ttadak!") + (noPi(rest) ? ` ${NO_PI}` : ""));
           else await sleep(350);
         } else if (isPpuk) {
           sfx.groan(); shake(camera, 6, 300);
           await banner("뻑!", "Ppuk: it stays on the table");
         } else {
           sfx.thud(); shake(camera, 3, 160);
-          if (special) await banner(special.kind === "jjok" ? "쪽!" : "따닥!");
+          if (special) await banner(special.kind === "jjok" ? "쪽!" : "따닥!", noPi(rest) ? NO_PI : "");
           else await sleep(320);
         }
         // where it really goes
@@ -981,8 +987,17 @@ async function runEvents(events, next) {
         await sleep(120);
         break;
       }
-      case "steal_pile": juicy(); await banner(ev.why === "ppuk" ? "뻑 먹기!" : "Stack taken!", `${who(seat, "takes", "take")} a junk from everyone`); break;
-      case "sweep": { juicy(); await banner("쓸!", `Sweep: ${who(seat, "takes", "take")} a junk from everyone`); break; }
+      case "steal_pile": juicy(); await banner(ev.why === "ppuk" ? "뻑 먹기!" : "Stack taken!", noPi(rest) ? NO_PI : "Bonus: a junk from everyone"); break;
+      case "sweep": { juicy(); await banner("쓸!", noPi(rest) ? `Sweep. ${NO_PI}` : "Sweep: a junk from everyone"); break; }
+      case "no_bonus": break;                       // said on the move's own banner
+      case "shodang": {
+        sfx.go(); speech(seat, "쇼당!", 1600);
+        renderLabels();
+        await banner("쇼당!", `${who(seat, "shows", "show")} both cards and ${seat ? "asks" : "ask"} for a nagari`, 1800);
+        break;
+      }
+      case "accept": speech(seat, "Accept", 1300); sfx.tick(); await sleep(600); break;
+      case "decline": speech(seat, "No! Play on", 1400); sfx.tick(); await sleep(700); break;
       case "give": {
         const e = cards.get(ev.card);
         if (e) {
@@ -997,8 +1012,12 @@ async function runEvents(events, next) {
         }
         break;
       }
-      case "go": sfx.go(); speech(seat, `Go ×${ev.count}!`, 1400); await banner(`GO ${"!".repeat(Math.min(ev.count, 3))}`, `${nameOf(seat)}: ${ev.count} Go at ${ev.score} points`); break;
-      case "stop": sfx.cheer(); await banner("STOP", `${who(seat, "stops", "stop")} at ${ev.score} points`); break;
+      case "go": sfx.go(); speech(seat, `Go ×${ev.count}!`, 1400);
+        await banner(`GO ${"!".repeat(Math.min(ev.count, 3))}`, ev.auto
+          ? `자동고: the bonus junk takes ${seat ? nameOf(seat) : "you"} to ${ev.score} points, so it's a Go`
+          : `${nameOf(seat)}: ${ev.count} Go at ${ev.score} points`, ev.auto ? 2000 : 1100); break;
+      case "stop": sfx.cheer(); await banner("STOP", `${who(seat, "stops", "stop")} at ${ev.score} points` +
+        (ev.forgo ? `, leaving the bonus junk` : "")); break;
       case "auto_stop": sfx.cheer(); await banner("STOP", `${who(seat, "has", "have")} ${ev.score} points and no turns left`); break;
       case "chongtong": {
         const temp = ev.cards.map((id, k) => {
@@ -1013,7 +1032,7 @@ async function runEvents(events, next) {
         break;
       }
       case "three_ppuk": sfx.boom(); await banner("삼뻑!", `${nameOf(seat)}: three ppuks`); break;
-      case "nagari": sfx.groan(); await banner("나가리", "Nobody won: next hand is worth +1"); break;
+      case "nagari": sfx.groan(); await banner("나가리", ev.why === "shodang" ? "Shodang accepted: next hand is worth +1" : "Nobody won: next hand is worth +1"); break;
       case "win": sfx.coins(); if (seat === 0) confetti(innerWidth / 2, innerHeight * 0.4, 260, 1.3); break;
     }
   }
@@ -1176,27 +1195,45 @@ function renderPrompt() {
     if (OPTS.cover) { const b = el("button", "big ghost", `Let a CPU play for ${paused.name}`); b.onclick = () => OPTS.cover(paused.seat); p.append(b); }
     return;
   }
-  if (!S.your_turn) { p.append(el("span", "msg", `${nameOf(S.current)} is ${S.phase === "fold" ? "deciding" : "playing"}…`)); return; }
+  if (!S.your_turn) {
+    p.append(el("span", "msg", S.phase === "shodang" ? `${nameOf(S.proposer)} proposed a shodang: ${nameOf(S.current)} is answering…`
+      : `${nameOf(S.current)} is ${S.phase === "fold" ? "deciding" : "playing"}…`));
+    return;
+  }
   if (S.phase === "fold") {
     p.append(el("span", "msg", "Fold or stay? (the table is face down)"));
     btn("Stay", 160, "big primary"); btn("Fold", 159, "big ghost");
   } else if (S.phase === "gostop") {
     const me = S.players[0];
     const mult = 2 ** (me.shakes + me.bombs);
+    const bonus = S.bonus_cards;
     p.append(el("span", "msg", `You have ${S.pending_score} points${me.go_count ? ` and ${me.go_count} Go` : ""}` +
-      (mult > 1 ? `, ×${mult} from shakes and bombs` : "") + "."));
+      (mult > 1 ? `, ×${mult} from shakes and bombs` : "") + "." +
+      (bonus ? ` Stop leaves the ${bonus} bonus junk; Go takes ${bonus === 1 ? "it" : "them"} (${S.pending_with} points).` : "")));
     const goB = btn("GO", 157, "big primary"); const stB = btn("STOP", 158, "big");
     goB.title = `Go ${me.go_count + 1}: +1 point${me.go_count + 1 >= 3 ? " and doubled" : ""}. ` +
-      "You can declare again once you pass this score. If someone else then wins, you pay for both losers (go-bak).";
-    stB.title = "End the hand now and collect.";
+      `You can declare again once you pass ${S.pending_with || S.pending_score} points. If someone else then wins, you pay for both losers (go-bak).`;
+    stB.title = bonus ? "End the hand now and collect, without the bonus junk: the others keep it." : "End the hand now and collect.";
     p.append(el("span", "msg small", `Go: +1${me.go_count + 1 >= 3 ? ", then ×2" : ""}, but if someone else wins you pay for both (go-bak).`));
+  } else if (S.phase === "shodang") {
+    const shown = S.players[S.proposer].revealed.map(c => c.name).join(" and ");
+    p.append(el("span", "msg", `${nameOf(S.proposer)} proposes a shodang, showing ${shown}.`));
+    const acc = btn("Accept", 162, "big"), dec = btn("Decline", 163, "big primary");
+    acc.title = "End the hand as a nagari: nobody pays, the same dealer deals, and the next winner gets +1.";
+    dec.title = "Play on: they play one of the two cards everyone has now seen.";
+    p.append(el("span", "msg small", "Accept: nagari, next hand +1. Decline: play on."));
   } else if (S.phase === "choose_play" || S.phase === "choose_flip") {
     p.append(el("span", "msg", "Which card do you take? Click it."));
   } else if (S.phase === "play") {
     const flip = S.legal.find(a => a.type === "flip");
-    const plays = S.legal.some(a => a.type !== "flip");
+    const shodang = S.legal.find(a => a.type === "shodang");
+    const plays = S.legal.some(a => a.type !== "flip" && a.type !== "shodang");
     p.append(el("span", "msg", plays ? "Your turn: play a card" : "Your turn: flip from the pile"));
     if (flip) btn(plays ? "Flip-only turn" : "Flip", flip.id, plays ? "big ghost" : "big primary");
+    if (shodang) {
+      const b = btn("쇼당", shodang.id, "big ghost");
+      b.title = "Shodang: show your two cards and ask both opponents to call the hand a nagari. If either declines, you play on.";
+    }
   }
 }
 
@@ -1304,7 +1341,7 @@ function showResult() {
   const body = $("#resultBody");
   const names = S.players.map(p => p.name);
   const instant = { chongtong: "총통: all four of a month in the hand", three_ppuk: "삼뻑: three ppuks" }[r.outcome];
-  const title = r.outcome === "nagari" ? "Nagari: nobody won"
+  const title = r.outcome === "nagari" ? "Nagari: nobody won" : r.outcome === "shodang" ? "Shodang: nagari"
     : `${r.winners.map(w => names[w]).join(" & ")} won` + (instant ? ` (${instant})` : r.outcome === "auto_stop" ? " (out of turns)" : "");
   let calc = "";
   if (r.lines && r.lines.length) {
@@ -1314,7 +1351,7 @@ function showResult() {
       <tr class="sum"><td>each loser pays</td><td class="num">${r.points} × ${r.mult} = ${r.points * r.mult}</td></tr></table>`;
   } else if (instant) {
     calc = `<p>A flat 3 points from everyone.</p>`;
-  } else if (r.outcome === "nagari") {
+  } else if (r.outcome === "nagari" || r.outcome === "shodang") {
     calc = `<p>The next hand's winner gets +${S.nagari_bonus + 1} point${S.nagari_bonus ? "s" : ""}.</p>`;
   }
   const notes = [];
@@ -1772,4 +1809,5 @@ function drawDirection() {
   svg.innerHTML = `<title>Play goes counterclockwise</title>${out}`;
 }
 window.gsDebug = () => ({ S, cards: [...cards.keys()], hovering: hovering && { id: hovering.id, options: hovering.options },
-  tableSlots, blindTarget, setStacks: (pairs) => { STK = new Map(pairs); }, fromFan, cardEl, setPeek, relabel: () => renderLabels() });
+  tableSlots, blindTarget, setStacks: (pairs) => { STK = new Map(pairs); }, fromFan, cardEl, setPeek, relabel: () => renderLabels(),
+  backend });
