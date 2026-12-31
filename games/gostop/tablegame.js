@@ -2,17 +2,17 @@
 // gostop/table.py (with Game from gostop/server.py), so the page can run with no server.
 // Views can be made for any seat; rotateView then renumbers the seats so the viewer is 0.
 
-import { hardAgent } from "./nnagent.js?v=f78982dc14";
+import { hardAgent } from "./nnagent.js?v=b7ded611ae";
 import {
   A, ANIMAL, BIRDS, BLUE, BRIGHT, CHOOSE_FLIP, CHOOSE_PLAY, DONE, DOUBLE, FOLD_PHASE, GOSTOP, JUNK, KIND,
-  MONTH, NAME, PLAIN, PLAY_PHASE, RAIN_BRIGHT, RED, RIBBON, RIBBON_SET, Rng, SAKE_CUP, SHORT, Session,
+  MONTH, NAME, PLAIN, PLAY_PHASE, RAIN_BRIGHT, RED, RIBBON, RIBBON_SET, Rng, SAKE_CUP, SHODANG, SHORT, Session,
   bestScore, breakdown, cardValue, describe, explained, goPointsAndMultiplier, greedyAgent, junkCount, randomAgent,
-} from "./engine.js?v=f78982dc14";
+} from "./engine.js?v=b7ded611ae";
 
 // the picture for each card (server.py card_image: some exist only as PNG)
 const IMG = ["Hwatu_January_Hikari.svg", "Hwatu_January_Tanzaku.svg", "Hwatu_January_Kasu_1.svg", "Hwatu_January_Kasu_2.svg", "Hwatu_February_Tane.svg", "Hwatu_February_Tanzaku.svg", "Hwatu_February_Kasu_1.svg", "Hwatu_February_Kasu_2.svg", "Hwatu_March_Hikari.svg", "Hwatu_March_Tanzaku.svg", "Hwatu_March_Kasu_1.svg", "Hwatu_March_Kasu_2.svg", "Hwatu_April_Tane.svg", "Hwatu_April_Tanzaku.svg", "Hwatu_April_Kasu_1.svg", "Hwatu_April_Kasu_2.svg", "Hwatu_May_Tane.svg", "Hwatu_May_Tanzaku.svg", "Hwatu_May_Kasu_1.svg", "Hwatu_May_Kasu_2.svg", "Hwatu_June_Tane.svg", "Hwatu_June_Tanzaku.svg", "Hwatu_June_Kasu_1.svg", "Hwatu_June_Kasu_2.svg", "Hwatu_July_Tane.svg", "Hwatu_July_Tanzaku.png", "Hwatu_July_Kasu_1.svg", "Hwatu_July_Kasu_2.svg", "Hwatu_August_Hikari.png", "Hwatu_August_Tane.png", "Hwatu_August_Kasu_1.svg", "Hwatu_August_Kasu_2.svg", "Hwatu_September_Tane.svg", "Hwatu_September_Tanzaku.png", "Hwatu_September_Kasu_1.svg", "Hwatu_September_Kasu_2.svg", "Hwatu_October_Tane.svg", "Hwatu_October_Tanzaku.png", "Hwatu_October_Kasu_1.svg", "Hwatu_October_Kasu_2.svg", "Hwatu_November_Hikari.png", "Hwatu_November_Kasu_2.svg", "Hwatu_November_Kasu_1.svg", "Hwatu_November_Kasu_3.svg", "Hwatu_December_Hikari.png", "Hwatu_December_Tane.svg", "Hwatu_December_Tanzaku.svg", "Hwatu_December_Kasu.svg"];
 
-const PHASES = { [FOLD_PHASE]: "fold", [PLAY_PHASE]: "play", [CHOOSE_PLAY]: "choose_play", [CHOOSE_FLIP]: "choose_flip", [GOSTOP]: "gostop", [DONE]: "done" };
+const PHASES = { [FOLD_PHASE]: "fold", [PLAY_PHASE]: "play", [CHOOSE_PLAY]: "choose_play", [CHOOSE_FLIP]: "choose_flip", [GOSTOP]: "gostop", [DONE]: "done", [SHODANG]: "shodang" };
 const KIND_KEY = { [BRIGHT]: "bright", [ANIMAL]: "animal", [RIBBON]: "ribbon", [JUNK]: "junk", [DOUBLE]: "junk" };
 const SET_KEY = { [RED]: "red", [BLUE]: "blue", [PLAIN]: "plain" };
 const sorted = (xs) => [...xs].sort((a, b) => a - b);
@@ -44,7 +44,8 @@ export function actionJson(a) {
   else if (a < A.FLIP_ONLY) Object.assign(d, { type: "bomb", month: a - A.BOMB + 1 });
   else if (a === A.FLIP_ONLY) Object.assign(d, { type: "flip" });
   else if (a < A.GO) Object.assign(d, { type: "capture", card: a - A.CAPTURE });
-  else Object.assign(d, { type: { [A.GO]: "go", [A.STOP]: "stop", [A.FOLD]: "fold", [A.STAY]: "stay" }[a] });
+  else Object.assign(d, { type: { [A.GO]: "go", [A.STOP]: "stop", [A.FOLD]: "fold", [A.STAY]: "stay",
+    [A.SHODANG]: "shodang", [A.ACCEPT]: "accept", [A.DECLINE]: "decline" }[a] });
   return d;
 }
 
@@ -151,6 +152,7 @@ export class TableGame {
         piles: piles(s.captured[seat], r), score: bestScore(s.captured[seat], r),
         go_count: s.go_count[seat], shakes: s.shakes[seat], bombs: s.bombs[seat], ppuks: s.ppuks[seat],
         total: this.session.totals[seat], hand_payout: s.payouts[seat],
+        free_go: s.free_go[seat], shodang: s.shodangs[seat],
       });
     }
     let pending = {};
@@ -163,7 +165,7 @@ export class TableGame {
     for (const p of players) {
       const x = p.seat, j = p.piles.junk.count;
       p.pibak_danger = s.active.includes(x) && r.pibak_min <= j && j <= r.pibak_max && s.active.some(y => y !== x && junkPts[y]);
-      p.declare_at = s.go_count[x] === 0 ? r.threshold : s.last_go_score[x] + 1;
+      p.declare_at = s.go_count[x] === 0 || s.free_go[x] ? r.threshold : s.last_go_score[x] + 1;
     }
     const names = players.map(p => p.name);
     const log = s.log.filter(line => s.table_shown || !line.startsWith("deal:"))
@@ -179,6 +181,8 @@ export class TableGame {
       table_face_down: s.table_shown ? 0 : s.table.length, pile_size: o.pile_size,
       ppuk_months: sorted([...s.ppuk_owner.keys()].map(m => m + 1)), stacks, ppuk_owner: ppukOwner,
       log: log.slice(-60), players, pending, pending_score: s.phase === GOSTOP ? s._pending_score : 0,
+      pending_with: s.phase === GOSTOP ? s._pending_with : 0, bonus_cards: s.phase === GOSTOP ? s._bonus.length : 0,
+      proposer: s.phase === SHODANG ? s._proposer : null, last_round: s.table_shown && o.pile_size <= 3,
       legal: yourTurn ? s.legalActions().map(actionJson) : [], your_turn: yourTurn, result,
       history: this.history.slice(-30), threshold: r.threshold,
     };
@@ -229,7 +233,7 @@ export function rotateView(v, me) {
   };
   const keys = (obj) => Object.fromEntries(Object.entries(obj).map(([k, x]) => [String(R(+k)), x]));
   const out = {
-    ...v, events: v.events.map(ev), current: R(v.current), dealer: R(v.dealer),
+    ...v, events: v.events.map(ev), current: R(v.current), dealer: R(v.dealer), proposer: R(v.proposer),
     order: v.order.map(R), active: v.active.map(R),
     players: rot(v.players).map(p => ({ ...p, seat: R(p.seat) })),
     ppuk_owner: Object.fromEntries(Object.entries(v.ppuk_owner).map(([m, x]) => [m, R(x)])),

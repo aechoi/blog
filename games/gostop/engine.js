@@ -62,7 +62,7 @@ const subset = (s, cs) => [...s].every(x => cs.has(x));
 export const FAMILY = Object.freeze({
   threshold: 3, go_double_from: 3, force_stop_without_turns: true, go_unbeaten_wins: false,
   shake_multiplier: 2, pibak_min: 1, pibak_max: 5, go_bak: true,
-  last_turn_sweep_counts: false, self_ppuk_steal: 1, ppuk_steal: 1, deal_stack_steal: 1,
+  last_round_bonus: false, allow_shodang: true, free_declare_after_auto_go: true, self_ppuk_steal: 1, ppuk_steal: 1, deal_stack_steal: 1,
   bomb_dummy_turns: 2, allow_bomb: true, allow_shake: true,
   chongtong_points: 3, three_ppuk_points: 3, instant_win_ppuks: 3,
   sell_on_forced_fold: true,
@@ -70,14 +70,16 @@ export const FAMILY = Object.freeze({
 });
 
 // ------------------------------------------------------------------ actions (actions.py)
-export const A = { PLAY: 0, SHAKE: 48, BOMB: 96, FLIP_ONLY: 108, CAPTURE: 109, GO: 157, STOP: 158, FOLD: 159, STAY: 160, N: 161 };
+export const A = { PLAY: 0, SHAKE: 48, BOMB: 96, FLIP_ONLY: 108, CAPTURE: 109, GO: 157, STOP: 158, FOLD: 159, STAY: 160,
+  SHODANG: 161, ACCEPT: 162, DECLINE: 163, N: 164, OLD_N: 161 };
 export function describe(a) {
   if (a < A.SHAKE) return `play ${SHORT[a]}`;
   if (a < A.BOMB) return `play ${SHORT[a - A.SHAKE]} and shake`;
   if (a < A.FLIP_ONLY) return `bomb ${MONTH_NAMES[a - A.BOMB]}`;
   if (a === A.FLIP_ONLY) return "flip only";
   if (a < A.GO) return `capture ${SHORT[a - A.CAPTURE]}`;
-  return { [A.GO]: "Go", [A.STOP]: "Stop", [A.FOLD]: "fold", [A.STAY]: "stay in" }[a];
+  return { [A.GO]: "Go", [A.STOP]: "Stop", [A.FOLD]: "fold", [A.STAY]: "stay in", [A.SHODANG]: "propose shodang",
+    [A.ACCEPT]: "accept the shodang", [A.DECLINE]: "decline the shodang" }[a];
 }
 
 // ------------------------------------------------------------------ scoring (scoring.py)
@@ -199,9 +201,10 @@ export class Rng {
 }
 
 // ------------------------------------------------------------------ one hand (game.py)
-export const FOLD_PHASE = 0, PLAY_PHASE = 1, CHOOSE_PLAY = 2, CHOOSE_FLIP = 3, GOSTOP = 4, DONE = 5;
-export const PHASE_NAMES = ["fold", "play", "choose capture (played card)", "choose capture (flipped card)", "go/stop", "done"];
+export const FOLD_PHASE = 0, PLAY_PHASE = 1, CHOOSE_PLAY = 2, CHOOSE_FLIP = 3, GOSTOP = 4, DONE = 5, SHODANG = 6;
+export const PHASE_NAMES = ["fold", "play", "choose capture (played card)", "choose capture (flipped card)", "go/stop", "done", "answer a shodang"];
 export const NAGARI = "nagari", STOP_WIN = "stop", GO_WIN = "go, unbeaten", CHONGTONG = "chongtong", THREE_PPUK = "three ppuk";
+export const SHODANG_NAGARI = "shodang";
 const _m = (c) => MONTH[c] - 1;
 const removeOne = (xs, x) => { const i = xs.indexOf(x); if (i < 0) throw new Error(`${x} not in list`); xs.splice(i, 1); };
 const sorted = (xs) => [...xs].sort((a, b) => a - b);
@@ -219,6 +222,7 @@ export class HandState {
     this.captured = per(() => []);
     this.dummy = per(() => 0); this.shakes = per(() => 0); this.bombs = per(() => 0); this.ppuks = per(() => 0);
     this.go_count = per(() => 0); this.last_go_score = per(() => 0); this.go_order = [];
+    this.free_go = per(() => false); this.shodangs = per(() => false);
     this.turns_taken = per(() => 0);
     this.revealed = per(() => new Set());
     this.known_in_pile = new Set();
@@ -233,6 +237,7 @@ export class HandState {
     this.chose_stay = new Set();
     this.payouts = per(() => 0); this.winner = null; this.winners = []; this.outcome = null; this.final_points = null;
     this._played = null; this._t_count = 0; this._target = null; this._flipped = null; this._steals = 0; this._pending_score = 0;
+    this._pending_with = 0; this._bonus = []; this._answer = []; this._proposer = null;
   }
 
   // ---------------------------------------------------------------- setup
@@ -318,6 +323,7 @@ export class HandState {
     const ph = this.phase;
     if (ph === FOLD_PHASE) return [A.FOLD, A.STAY];
     if (ph === GOSTOP) return [A.GO, A.STOP];
+    if (ph === SHODANG) return [A.ACCEPT, A.DECLINE];
     if (ph === CHOOSE_PLAY) return this._candidates(_m(this._played)).map(c => A.CAPTURE + c);
     if (ph === CHOOSE_FLIP) return this._candidates(_m(this._flipped)).map(c => A.CAPTURE + c);
     if (ph === PLAY_PHASE) {
@@ -333,6 +339,7 @@ export class HandState {
         }
       }
       if (this.dummy[p]) acts.push(A.FLIP_ONLY);
+      if (hand.length === 2 && !this.shodangs[p] && this.rules.allow_shodang) acts.push(A.SHODANG);
       return acts;
     }
     return [];
@@ -346,6 +353,10 @@ export class HandState {
       if (a === A.FOLD) { this.folders.push(p); this._log(`seat ${p} folds`); this._ev("fold", { seat: p }); }
       else { this.chose_stay.add(p); this._log(`seat ${p} stays in`); this._ev("stay", { seat: p }); }
       this._advanceFold();
+    } else if (ph === PLAY_PHASE && a === A.SHODANG) {
+      this._propose(p);
+    } else if (ph === SHODANG) {
+      this._answerShodang(p, a === A.ACCEPT);
     } else if (ph === PLAY_PHASE) {
       this._startTurn();
       this._notePassed(p, a);
@@ -370,18 +381,54 @@ export class HandState {
       this._finishTurn();
     } else if (ph === GOSTOP) {
       if (a === A.GO) {
-        this.go_count[p]++;
-        this.last_go_score[p] = this._pending_score;
-        this.go_order.push(p);
-        this._log(`seat ${p} declares Go #${this.go_count[p]} at ${this._pending_score} points`);
-        this._ev("go", { seat: p, count: this.go_count[p], score: this._pending_score });
+        this._declareGo(p, this._pending_with);
+        this._takeBonus(p);
         this._advance();
       } else {
-        this._log(`seat ${p} declares Stop at ${this._pending_score} points`);
-        this._ev("stop", { seat: p, score: this._pending_score });
+        this._log(`seat ${p} declares Stop at ${this._pending_score} points` + (this._bonus.length ? " and leaves the bonus junk" : ""));
+        this._ev("stop", { seat: p, score: this._pending_score, forgo: this._bonus.length });
+        this._bonus = [];
         this._settleWin(p, STOP_WIN);
       }
     }
+  }
+
+  _declareGo(p, score, auto = false) {
+    this.go_count[p]++;
+    this.last_go_score[p] = score;
+    this.go_order.push(p);
+    this._log(`seat ${p} declares Go #${this.go_count[p]} at ${score} points` + (auto ? " (automatic: only the bonus junk reaches it)" : ""));
+    this._ev("go", { seat: p, count: this.go_count[p], score, auto });
+  }
+
+  // ---------------------------------------------------------------- shodang (§4.4)
+  _propose(p) {
+    this.shodangs[p] = true;
+    for (const c of this.hands[p]) this.revealed[p].add(c);
+    const i = this.active.indexOf(p);
+    this._proposer = p;
+    this._answer = [this.active[(i + 1) % 3], this.active[(i + 2) % 3]];
+    this._log(`seat ${p} proposes a shodang, showing ${fmt(this.hands[p])}`);
+    this._ev("shodang", { seat: p, cards: [...this.hands[p]] });
+    this.phase = SHODANG;
+    this.current = this._answer[0];
+  }
+
+  _answerShodang(x, accept) {
+    this._answer.shift();
+    this._log(`seat ${x} ${accept ? "accepts" : "declines"} the shodang`);
+    this._ev(accept ? "accept" : "decline", { seat: x });
+    if (accept && this._answer.length) { this.current = this._answer[0]; return; }
+    const p = this._proposer;
+    this._proposer = null; this._answer = [];
+    if (accept) {
+      this._log("nagari: both accepted the shodang");
+      this._ev("nagari", { why: "shodang" });
+      this._end(null, SHODANG_NAGARI);
+      return;
+    }
+    this.phase = PLAY_PHASE;
+    this.current = p;
   }
 
   // ---------------------------------------------------------------- the turn
@@ -515,30 +562,71 @@ export class HandState {
     this._ev("capture", { seat: p, cards: [...cards] });
   }
 
+  // each player's 7th turn: the last 3 turns, from when the pile is down to 3 cards (asked after the flip)
+  get last_round() { return this.pile.length < 3; }
+
   _finishTurn() {
-    const p = this.current;
+    const p = this.current, r = this.rules;
     this.turns_taken[p]++;
     const final = !this.pile.length;
-    if (!this.table.length && (!final || this.rules.last_turn_sweep_counts)) {
-      this._log("sweep"); this._ev("sweep", { seat: p }); this._steals++;
-    }
-    for (let i = 0; i < this._steals; i++) for (const o of this.active) if (o !== p) this._giveJunk(o, p);
+    if (!this.table.length) { this._log("sweep"); this._ev("sweep", { seat: p }); this._steals++; }
+    let steals = this._steals;
     this._steals = 0;
+    if (steals && this.last_round && !r.last_round_bonus) {
+      this._log("last round: no bonus junk"); this._ev("no_bonus", { seat: p }); steals = 0;
+    }
+    this._bonus = this._planBonus(p, steals);
     this.phase = PLAY_PHASE;
-    const s = bestScore(this.captured[p], this.rules);
-    if (s >= this.rules.threshold && (this.go_count[p] === 0 || s > this.last_go_score[p])) {
-      this._pending_score = s;
+    // §5.2: the score without the bonus junk, and with it
+    const free = this.free_go[p];
+    this.free_go[p] = false;
+    const enough = (s) => s >= r.threshold && (this.go_count[p] === 0 || s > this.last_go_score[p] || free);
+    const own = bestScore(this.captured[p], r);
+    const withBonus = this._bonus.length ? bestScore(this.captured[p].concat(this._bonus.map(([, c]) => c)), r) : own;
+    if (enough(own)) {
+      this._pending_score = own; this._pending_with = withBonus;
       const outOfTurns = final || (!this.hands[p].length && !this.dummy[p]);
-      if (outOfTurns && this.rules.force_stop_without_turns) {
-        this._log(`seat ${p} reaches ${s} points with no turns left: Stop`);
-        this._ev("auto_stop", { seat: p, score: s });
+      if (outOfTurns && r.force_stop_without_turns) {
+        this._log(`seat ${p} reaches ${own} points with no turns left: Stop`);
+        this._ev("auto_stop", { seat: p, score: own });
+        this._bonus = [];
         this._settleWin(p, STOP_WIN);
         return;
       }
       this.phase = GOSTOP;
       return;
     }
+    this._takeBonus(p);
+    if (enough(withBonus)) {           // only the bonus junk reaches it: automatic Go
+      this._declareGo(p, withBonus, true);
+      this.free_go[p] = r.free_declare_after_auto_go;
+    }
     this._advance();
+  }
+
+  // the junk each opponent would give for `steals` bonuses: a single junk if they have one, else a double
+  _planBonus(p, steals) {
+    const out = [], gone = new Set();
+    for (let i = 0; i < steals; i++) {
+      for (const o of this.active) {
+        if (o === p) continue;
+        for (const kind of [JUNK, DOUBLE]) {
+          const x = this.captured[o].find(x => KIND[x] === kind && !gone.has(x));
+          if (x !== undefined) { gone.add(x); out.push([o, x]); break; }
+        }
+      }
+    }
+    return out;
+  }
+
+  _takeBonus(p) {
+    for (const [o, x] of this._bonus) {
+      removeOne(this.captured[o], x);
+      this.captured[p].push(x);
+      this._log(`seat ${o} gives ${SHORT[x]} to seat ${p}`);
+      this._ev("give", { seat: o, to: p, card: x });
+    }
+    this._bonus = [];
   }
 
   _advance() {
@@ -550,21 +638,6 @@ export class HandState {
     }
     const i = this.active.indexOf(this.current);
     this.current = this.active[(i + 1) % 3];
-  }
-
-  _giveJunk(giver, taker) {
-    const cap = this.captured[giver];
-    for (const kind of [JUNK, DOUBLE]) {
-      for (const x of cap) {
-        if (KIND[x] === kind) {
-          removeOne(cap, x);
-          this.captured[taker].push(x);
-          this._log(`seat ${giver} gives ${SHORT[x]} to seat ${taker}`);
-          this._ev("give", { seat: giver, to: taker, card: x });
-          return;
-        }
-      }
-    }
   }
 
   _candidates(m) { return this.table.filter(x => _m(x) === m); }
@@ -639,6 +712,9 @@ export class HandState {
       unseen: sorted(unseen), hand_sizes: this.hands.map(h => h.length), pile_size: this.pile.length,
       folders: [...this.folders], forced_folders: [...this.forced_folders], active: [...this.active],
       go_count: [...this.go_count], last_go_score: [...this.last_go_score],
+      free_go: [...this.free_go], shodangs: [...this.shodangs],
+      proposer: this.phase === SHODANG ? this._proposer : null,
+      pending_with: this.phase === GOSTOP ? this._pending_with : null,
       shakes: [...this.shakes], bombs: [...this.bombs], ppuks: [...this.ppuks],
       ppuk_owner: new Map(this.ppuk_owner),
       deal_stacks: this.table_shown ? sorted(this.deal_stacks) : [],
@@ -697,6 +773,25 @@ export function cardValue(c) {
 export const STAY_THRESHOLD = 15.5;
 export const handStrength = (s, seat) => s.hands[seat].reduce((t, c) => t + cardValue(c), 0);
 
+// how many more points seat x needs before it may declare Go or Stop
+export function pointsNeeded(s, x) {
+  const at = s.go_count[x] === 0 || s.free_go[x] ? s.rules.threshold : s.last_go_score[x] + 1;
+  return Math.max(at, s.rules.threshold) - bestScore(s.captured[x], s.rules);
+}
+// bots.shodang_choice: propose when both opponents are a point away from declaring and you
+// are further off; accept unless you are a point away and the other opponent isn't.
+// null: no shodang decision.
+export function shodangChoice(s, seat) {
+  if (s.phase === SHODANG) {
+    const other = s.active.find(x => x !== seat && x !== s._proposer);
+    return pointsNeeded(s, seat) <= 1 && pointsNeeded(s, other) >= 2 ? A.DECLINE : A.ACCEPT;
+  }
+  if (s.legalActions().includes(A.SHODANG)) {
+    if (s.active.filter(x => x !== seat).every(x => pointsNeeded(s, x) <= 1) && pointsNeeded(s, seat) >= 2) return A.SHODANG;
+  }
+  return null;
+}
+
 export function randomAgent(rng = new Rng()) {
   return (s) => rng.choice(s.legalActions());
 }
@@ -708,6 +803,8 @@ export function greedyAgent(rng = new Rng(), stayThreshold = STAY_THRESHOLD) {
     const ph = s.phase;
     if (ph === FOLD_PHASE) return handStrength(s, seat) >= stayThreshold ? A.STAY : A.FOLD;
     if (ph === GOSTOP) return A.STOP;
+    const sh = shodangChoice(s, seat);
+    if (sh !== null) return sh;
     if (ph === CHOOSE_PLAY || ph === CHOOSE_FLIP) {
       let best = legal[0];
       for (const a of legal) if (cardValue(a - A.CAPTURE) > cardValue(best - A.CAPTURE)) best = a;
