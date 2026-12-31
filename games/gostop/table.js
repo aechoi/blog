@@ -1,9 +1,11 @@
 // The table: cards in a tilted 3D scene, moved by the engine's events. The game itself is
 // behind a backend: the Python server (gostop/table.py), or the engine in this browser or
 // the host's (online.js). startTable() opens the table on one.
-import { sfx, unlock, sound, setSound } from "./audio.js?v=b7ded611ae";
-import { confetti, sparks, shake, motion, setReduced } from "./fx.js?v=b7ded611ae";
-import { SKIN_PARTS, DEFAULT_SKIN, readSkin, savedSkin, saveSkin } from "./skins.js?v=b7ded611ae";
+import { sfx, unlock, sound, setSound } from "./audio.js?v=325859181b";
+import { confetti, sparks, shake, motion, setReduced } from "./fx.js?v=325859181b";
+import { SKIN_PARTS, DEFAULT_SKIN, readSkin, savedSkin, saveSkin } from "./skins.js?v=325859181b";
+import { cardJson } from "./tablegame.js?v=325859181b";
+import { MONTH_NAMES } from "./engine.js?v=325859181b";
 
 // ------------------------------------------------------------------ geometry (world units)
 // Two tables: a wide one, and a deep one for phones held upright.
@@ -122,11 +124,15 @@ const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "
 const $ = (s) => document.querySelector(s);
 const world = $("#world"), labels = $("#labels"), camera = $("#camera");
 const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html !== undefined) e.innerHTML = html; return e; };
-const sleep = (ms) => new Promise(r => setTimeout(r, ms / speed));
+const sleep = (ms) => new Promise(r => setTimeout(r, ms / pace()));
+// fast-forward: once you're out of the hand and only CPUs are playing, everything runs this much faster
+const RUSH = 25;
+const pace = () => rush ? speed * RUSH : speed;
 const month = (id) => (id >> 2) + 1;
 
 let S = null;                 // the last state shown
 let speed = 1;
+let rush = false, rushSound = null;
 let tilt = new URLSearchParams(location.search).get("look") ? LOOK.tilt : +(localStorage.getItem("gs-tilt") || LOOK.tilt);
 let busy = false;
 let hovering = null;          // {id, options}: a card waiting above two table cards
@@ -164,10 +170,10 @@ function setPose(e, p, instant = false) {
 async function animate(e, poses, ms, easing = "cubic-bezier(.2,.8,.25,1)") {
   const frames = poses.map(p => ({ transform: T(p), offset: p.offset }));
   e.style.transition = "none";
-  const a = e.animate(frames, { duration: ms / speed, easing, fill: "forwards" });
+  const a = e.animate(frames, { duration: ms / pace(), easing, fill: "forwards" });
   const sh = shadowOf(e, poses.some(p => shadowOp(p) > 0));
   const sa = sh && sh.animate(poses.map(p => ({ transform: shadowT(p), opacity: shadowOp(p), offset: p.offset })),
-    { duration: ms / speed, easing, fill: "forwards" });
+    { duration: ms / pace(), easing, fill: "forwards" });
   if (sa) a.finished.then(() => sa.cancel(), () => sa.cancel());
   await a.finished;
   setPose(e, poses[poses.length - 1], true);
@@ -624,7 +630,7 @@ function topInfo() {
 function speech(seat, text, ms = 900) {
   const g = seats(S.n)[seat].plate;
   const b = billboard(g.x, g.y - 60, 120, liftLike(seat, el("div", "speech", text)));
-  b.animate([{ opacity: 0 }, { opacity: 1, offset: 0.15 }, { opacity: 1, offset: 0.8 }, { opacity: 0 }], { duration: ms / speed })
+  b.animate([{ opacity: 0 }, { opacity: 1, offset: 0.15 }, { opacity: 1, offset: 0.8 }, { opacity: 0 }], { duration: ms / pace() })
     .finished.then(() => b.remove());
 }
 // A big moment's banner: it pops in and out as quickly as ever but stays up long enough
@@ -639,7 +645,7 @@ async function banner(text, sub = "", ms = 1100) {
     { opacity: 1, transform: "translate(-50%,-50%) scale(1)", offset: pop / T },
     { opacity: 1, transform: "translate(-50%,-50%) scale(1)", offset: (pop + hold) / T },
     { opacity: 0, transform: "translate(-50%,-60%) scale(.95)" },
-  ], { duration: T / speed, easing: "ease-out" }).finished;
+  ], { duration: T / pace(), easing: "ease-out" }).finished;
 }
 
 // ------------------------------------------------------------------ placing everything from a state
@@ -671,7 +677,7 @@ function layoutAll(dealing = false) {
     fake.forEach((f, i) => {
       const e = cardEl(null, deckPose); e.classList.add("facedown");
       const p = slots.get(f);
-      setTimeout(() => setPose(e, { ...p, ry: 180 }), dealing ? (300 + i * 70) / speed : 0);
+      setTimeout(() => setPose(e, { ...p, ry: 180 }), dealing ? (300 + i * 70) / pace() : 0);
     });
   } else {
     const ids = S.table.map(c => c.id).filter(id => !(S.pending.card && S.pending.card.id === id));
@@ -680,7 +686,7 @@ function layoutAll(dealing = false) {
       const e = getCard(id, deckPose);
       e.classList.remove("mine", "dim");
       const go = () => setPose(e, { ...slots.get(id), ry: 0 });
-      dealing ? setTimeout(go, (300 + i * 70) / speed) : go();
+      dealing ? setTimeout(go, (300 + i * 70) / pace()) : go();
     });
   }
   // piles
@@ -717,7 +723,7 @@ function layoutHand(dealing = false) {
     e.classList.toggle("dim", S.your_turn && S.phase === "play" && !playable);
     e._hand = { i, n, playable };
     const go = () => setPose(e, handPose(i, n));
-    dealing ? setTimeout(go, (i * 90) / speed) : go();
+    dealing ? setTimeout(go, (i * 90) / pace()) : go();
   });
 }
 
@@ -742,7 +748,7 @@ function hoverOver(id, options) {
   const fr = [];
   for (let i = 0; i < 9; i++) fr.push({ transform: T({ ...base, x: base.x + (Math.random() - .5) * 6, z: base.z + Math.sin(i) * 5, rz: (Math.random() - .5) * 4 }) });
   fr.push({ transform: T(base) });
-  setTimeout(() => { if (hovering && hovering.e === e) e._tremble = e.animate(fr, { duration: 700, iterations: Infinity }); }, 450 / speed);
+  setTimeout(() => { if (hovering && hovering.e === e) e._tremble = e.animate(fr, { duration: 700, iterations: Infinity }); }, 450 / pace());
   const mine = S.your_turn;
   for (const o of options) {
     const oe = cards.get(o);
@@ -1041,7 +1047,7 @@ async function trembleFor(e, base, ms) {
   const fr = [];
   for (let i = 0; i < 8; i++) fr.push({ transform: T({ ...base, x: base.x + (Math.random() - .5) * 7, rz: (Math.random() - .5) * 5, z: base.z + (i % 2) * 6 }) });
   fr.push({ transform: T(base) });
-  await e.animate(fr, { duration: ms / speed }).finished;
+  await e.animate(fr, { duration: ms / pace() }).finished;
 }
 const nameOf = (seat) => (S && S.players[seat] ? S.players[seat].name : `Seat ${seat}`);
 const who = (seat, verb, you) => (seat === 0 ? `You ${you}` : `${nameOf(seat)} ${verb}`);
@@ -1079,6 +1085,7 @@ async function show(next) {
   if (!next) return;
   if (next.room && next.room.ended) { stopLoop = true; OPTS.onEnded?.(); return; }
   if (next.fresh || !S) {
+    endRush();
     stopHover();
     for (const [, e] of cards) dropCard(e);
     cards.clear();
@@ -1111,7 +1118,25 @@ async function show(next) {
   if (backend.shared && S.skin && !sameSkin(S.skin, skin)) applySkin(S.skin);
   drawSkinBtn();
   renderPrompt();
-  if (S.result) setTimeout(showResult, 700 / speed);
+  if (S.result) { setTimeout(showResult, 700 / pace()); endRush(); }
+}
+
+// skipping to the end of a hand you're out of, among CPUs only: quick and quiet
+const canRush = () => S && !S.result && !rush && S.players[0].status === "folded" &&
+  S.players.every((p, i) => i === 0 || p.kind !== "person");
+function startRush() {
+  if (!canRush()) return;
+  rush = true; rushSound = sound.on; sound.on = false;
+  if (backend.core) backend.core.cpuDelay = 0;
+  document.documentElement.style.setProperty("--move", "40ms");
+  renderPrompt();
+  backend.core?.schedule?.();
+}
+function endRush() {
+  if (!rush) return;
+  rush = false; sound.on = rushSound;
+  if (backend.core) delete backend.core.cpuDelay;
+  document.documentElement.style.removeProperty("--move");
 }
 
 async function act(action) {
@@ -1188,6 +1213,8 @@ function renderPrompt() {
     p.append(el("span", "msg", me.forced
       ? (me.sale ? `You had to fold, and sold your hand for ${me.sale} from each player.` : "You had to fold: nothing in your hand to sell.")
       : "You folded this hand."));
+    if (canRush()) { const b = el("button", "big ghost", "Skip to the end ⏩"); b.id = "rushBtn"; b.onclick = startRush; p.append(b); }
+    else if (rush) p.append(el("span", "msg", "Skipping ahead…"));
   }
   const paused = S.room && S.room.paused;
   if (paused) {
@@ -1536,7 +1563,7 @@ async function renderCpuLevels() {
   for (const c of r.cpus) {
     const lab = el("label", "", `<span class="cpuname">${c.name}</span>`);
     const sel = el("select");
-    for (const l of r.levels) { const o = el("option", "", l.name); o.value = l.name; o.title = l.about; if (l.name === c.level) o.selected = true; sel.append(o); }
+    for (const l of r.levels) { const o = el("option", "", l.name); o.value = l.name; if (l.name === c.level) o.selected = true; sel.append(o); }
     sel.onchange = async () => {
       sel.disabled = true;
       const v = await api("/api/setcpu", { seat: c.seat, level: sel.value });
@@ -1569,7 +1596,7 @@ async function openNew() {
     names.forEach((nm, i) => {
       const lab = el("label", "", `<span style="width:70px">Player ${i + 1}</span>`);
       const sel = el("select");
-      for (const p of roster.players) { const o = el("option", "", p.about ? `${p.name}: ${p.about}` : `${p.name} (${p.kind})`); o.value = p.name; if (p.name === nm) o.selected = true; sel.append(o); }
+      for (const p of roster.players) { const o = el("option", "", p.name); o.value = p.name; if (p.name === nm) o.selected = true; sel.append(o); }
       lab.append(sel); picks.append(lab);
     });
   };
@@ -1597,7 +1624,7 @@ $("#newStart").onclick = async () => {
   loop();
 };
 document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape") { closeMenu(); return; }
+  if (e.key === "Escape") { closeMenu(); $("#refDialog").classList.add("hidden"); return; }
   if (!S || busy || e.ctrlKey || e.metaKey || e.altKey || e.target.closest("input, select")) return;
   const k = e.key.toLowerCase();
   const has = (id) => S.legal.some(a => a.id === id);
@@ -1638,6 +1665,34 @@ function showCaptures(seat) {
   $("#capClose").onclick = () => $("#capDialog").classList.add("hidden");
 }
 $("#capDialog").onclick = (e) => { if (e.target.id === "capDialog") $("#capDialog").classList.add("hidden"); };
+
+// ------------------------------------------------------------------ the cards, month by month (for learning)
+const CARD_KIND = { bright: "Bright", animal: "Animal", ribbon: "Ribbon", junk: "Junk" };
+function cardLabel(c) {
+  if (c.sake) return "Animal or ×2 junk";
+  if (c.double) return "Double junk";
+  if (c.kind === "bright") return c.rain ? "Bright (rain)" : "Bright";
+  if (c.kind === "animal") return c.bird ? "Animal · bird" : "Animal";
+  if (c.kind === "ribbon") return c.set ? `${c.set[0].toUpperCase() + c.set.slice(1)} ribbon` : "Ribbon";
+  return CARD_KIND[c.kind];
+}
+function showReference() {
+  const months = MONTH_NAMES.map((name, m) => {
+    const cs = [0, 1, 2, 3].map(j => cardJson(4 * m + j));
+    return `<div class="refmonth"><div class="caphead"><b>${m + 1}</b> ${name.replace(/^\w+ /, "")}</div>
+      <div class="capcards">${cs.map(c => `<figure class="k-${c.double || c.sake ? "double" : c.kind}${c.set ? " s-" + c.set : ""}">
+        <img src="${c.img}" alt="${c.name}" title="${c.name}"><figcaption>${cardLabel(c)}</figcaption></figure>`).join("")}</div></div>`;
+  }).join("");
+  $("#refBody").innerHTML = `<h2>The cards <small>4 to a month</small></h2>
+    <p class="refnote">Match a card with one of the same month. Sets that score: 3+ brights (광), 5 animals (열끗),
+    the 3 birds (고도리), 5 ribbons (띠), 3 red, 3 blue or 3 plain ribbons (홍단, 청단, 초단), 10 junk (피).</p>
+    <div class="refgrid">${months}</div>
+    <div class="actions"><button class="primary" id="refClose">Close</button></div>`;
+  $("#refDialog").classList.remove("hidden");
+  $("#refClose").onclick = () => $("#refDialog").classList.add("hidden");
+}
+$("#refBtn").onclick = showReference;
+$("#refDialog").onclick = (e) => { if (e.target.id === "refDialog") $("#refDialog").classList.add("hidden"); };
 
 function setLook(name) {
   if (!LOOKS[name]) return;
@@ -1683,7 +1738,7 @@ const preview = (part, name) => {
 };
 function openSkins() {
   closeMenu();
-  const m = el("div", "menu skins"); m.id = "menu";
+  const m = el("div", "menu skins" + (iDeal() ? "" : " locked")); m.id = "menu";
   m.onclick = (e) => e.stopPropagation();          // stays open for the next choice
   m.append(el("div", "sub", iDeal() ? "You're dealing: pick the table" : `${dealerName()} is dealing and picks the table`));
   const heads = { table: "Table", cloth: "Blanket", cards: "Cards" };

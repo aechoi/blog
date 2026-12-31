@@ -277,6 +277,28 @@ footer a { color: inherit; }
 .dialog.caps { width: min(760px, 96vw); max-height: 92vh; overflow: auto; }
 .dialog.caps h2 small { font-size: 16px; color: #8a6a12; margin-left: 6px; }
 .capgroup { margin: 10px 0; }
+#refBtn img { height: 22px; width: auto; display: block; border-radius: 2px; box-shadow: 0 0 0 1px rgba(255,255,255,.35); }
+#topbar #refBtn { padding: 5px 13px; }
+#topbar #refBtn img { height: 24px; }
+.dialog.caps.ref { background: rgba(251,247,238,.97); backdrop-filter: none; -webkit-backdrop-filter: none; }
+.dialog.ref { width: min(980px, 96vw); }
+.refnote { margin: 4px 0 8px; font-size: 13px; line-height: 1.4; color: #3c3a33; }
+.refgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 4px 18px; }
+.refmonth .caphead { margin: 6px 0 3px; }
+.refmonth figure { margin: 0; width: 64px; text-align: center; }
+.refmonth figure img { width: 58px; height: 94px; }
+.refmonth figcaption { font-size: 10.5px; line-height: 1.15; margin-top: 2px; font-weight: 600; color: #3c3a33; }
+.refmonth .k-bright figcaption { color: #9a6a00; }
+.refmonth .k-animal figcaption { color: #2f6b3a; }
+.refmonth .k-ribbon figcaption { color: #6b4a2a; }
+.refmonth .s-red figcaption { color: #b3261e; }
+.refmonth .s-blue figcaption { color: #1f4fa0; }
+.refmonth .k-double figcaption { color: #6a3d8f; }
+.refmonth .k-junk figcaption { color: #6b6b6b; font-weight: 500; }
+@media (max-width: 600px) {
+  .refgrid { grid-template-columns: 1fr; }
+  .refmonth figure { width: 54px; } .refmonth figure img { width: 50px; height: 81px; }
+}
 .caphead { font-size: 14px; color: #3b463e; margin-bottom: 4px; }
 .caphead .pts { color: #8a6a12; font-weight: 700; }
 .capcards { display: flex; flex-wrap: wrap; gap: 5px; }
@@ -404,6 +426,9 @@ footer a { color: inherit; }
 @keyframes pulse { 50% { box-shadow: 0 0 0 6px rgba(255,159,67,.55); } }
 .menu.skins { width: 320px; padding: 10px; color: #1d241f; max-height: calc(100vh - 60px); overflow-y: auto; }
 .menu.skins .sub { font-size: 12px; color: #5b665e; margin: 0 2px 6px; }
+.menu.skins.locked .sub { font-size: 13px; font-weight: 700; text-decoration: underline; text-underline-offset: 2px; color: #1d241f; }
+.menu.skins.locked .swatch { opacity: .45; filter: grayscale(.85); cursor: not-allowed; }
+.menu.skins.locked .swatch.on { opacity: .7; }
 .menu.skins h4 { margin: 8px 2px 4px; font-size: 12px; text-transform: uppercase; letter-spacing: .6px; color: #5b665e; }
 .menu .swatches { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
 .menu .swatch { display: flex; flex-direction: column; align-items: stretch; gap: 3px; padding: 4px; text-align: left; font-size: 11.5px; font-weight: 700;
